@@ -1,0 +1,126 @@
+{
+  "theme_and_identity": {
+    "archetype": "Organic & Earthy (Archetype 1) merged with Light Luxury",
+    "vibe": "Quiet, premium, conversion-focused, and distinctly Scandinavian minimalist.",
+    "target_audience": "Shoppers seeking curated lifestyle/home/fashion products. They value a seamless, elegant shopping experience.",
+    "color_palette": {
+      "background": "#FAFAF9",
+      "foreground": "#1C1917",
+      "primary": "#292524",
+      "primary_foreground": "#FFFFFF",
+      "secondary": "#E7E5E4",
+      "secondary_foreground": "#292524",
+      "muted": "#F5F5F4",
+      "muted_foreground": "#78716C",
+      "accent": "#F5F5F4",
+      "accent_foreground": "#1C1917",
+      "destructive": "#991B1B",
+      "border": "#E7E5E4"
+    },
+    "dark_mode_strategy": "The storefront should strictly enforce a Light Theme to preserve the pure, organic e-commerce aesthetic. The admin panel can support both Light and Dark modes for operational comfort."
+  },
+  "typography": {
+    "strategy": "The 'Old Money Tech' variant - elegant serif headers mixed with sterile, highly legible sans-serif body text.",
+    "fonts": {
+      "headings": "Playfair Display",
+      "body": "Manrope",
+      "admin_panel": "Manrope (Both headings and body for better data density and legibility)"
+    },
+    "rules": {
+      "h1": "text-4xl sm:text-5xl lg:text-6xl tracking-tighter font-light",
+      "h2": "text-2xl sm:text-3xl lg:text-4xl tracking-tight font-normal",
+      "h3": "text-xl sm:text-2xl tracking-tight",
+      "body": "text-base leading-relaxed text-muted-foreground",
+      "labels_overlines": "text-xs tracking-[0.2em] uppercase font-semibold text-primary",
+      "banned_fonts": ["Inter", "Roboto", "Open Sans", "Lato"]
+    }
+  },
+  "layouts_and_spacing": {
+    "spacing_scale": "Generous spacing. Use p-8, p-12, or p-16 for section padding on the storefront. Admin panel should use p-4 to p-6 for data density.",
+    "storefront_grid": "Mode A: 'Tetris' Grid. Use grid-cols-1 md:grid-cols-12 gap-8. Mix spans for asymmetrical hero and product grids. Negative space is highly valued.",
+    "admin_grid": "Mode B: High Density Grid. grid-cols-1 lg:grid-cols-4 gap-6. Dashboard KPI cards in top row, large data tables spanning full width below.",
+    "hero_section": "Avoid heavy black overlays. Max bg-black/20 or use gradient overlays to keep the product/image clearly visible.",
+    "image_constraints": "Mobile height limit: max-h-[80vh] object-cover."
+  },
+  "component_strategy": {
+    "storefront": {
+      "approach": "Custom HTML/Tailwind for layouts. Shadcn UI for interactive forms (Guest checkout, Contact).",
+      "buttons": "Sharp edges or extremely subtle rounding (rounded-sm). Solid primary color. Add translate-y-[-2px] and shadow-md on hover.",
+      "product_cards": "Flat, cardless design. Just the image, tight text below (Title, Price), and an absolute positioned add-to-cart button appearing on hover.",
+      "header": "Crystal glassmorphism: backdrop-blur-xl bg-white/70, 1px bottom border-border. Must have brand, navigation, and cart."
+    },
+    "admin_panel": {
+      "approach": "Fully modular using Shadcn UI components.",
+      "layout": "Fixed left sidebar (navigation), fixed top header (user, notifications), scrollable main content.",
+      "dashboard_cards": "Flat background, 1px subtle border, no shadow by default. Hover adds slight lift and shadow-sm.",
+      "tables": "Use Shadcn Table. Include robust empty states and loading skeletons.",
+      "page_builder": "Integrate GrapesJS inside a full-width, full-height container within the admin shell."
+    }
+  },
+  "motion_and_interaction": {
+    "general": "Smooth transitions for state changes. transition-transform duration-300 ease-out.",
+    "hover_states": "All interactive elements must have visible hover states with appropriate contrast.",
+    "entrance_animations": "Staggered fade-up for product grids using framer-motion.",
+    "accessibility": "Respect prefers-reduced-motion. Ensure focus states have high contrast (ring-2 ring-primary ring-offset-2)."
+  },
+  "visual_enhancers": {
+    "textures": "Use a very subtle SVG noise overlay fixed to the background with opacity-30 for the storefront to kill digital flatness.",
+    "icons": "lucide-react for Admin Panel. @phosphor-icons/react (Thin or Light weight) for the Storefront to match the elegant serif typography."
+  },
+  "images": {
+    "hero": {
+      "description": "Minimalist living room, bright interior to set an organic home/lifestyle tone.",
+      "url": "https://images.unsplash.com/photo-1724582586529-62622e50c0b3"
+    },
+    "hero_alt": {
+      "description": "Alternative living room with furniture and fireplace.",
+      "url": "https://images.unsplash.com/photo-1632829882891-5047ccc421bc"
+    },
+    "product_1": {
+      "description": "Red flowers in white ceramic vase.",
+      "url": "https://images.unsplash.com/photo-1615891618972-799500c621b9"
+    },
+    "product_2": {
+      "description": "White vase with pink flowers.",
+      "url": "https://images.unsplash.com/photo-1644682973669-c81e90336245"
+    },
+    "product_3": {
+      "description": "Contemporary ceramic vase on shelf.",
+      "url": "https://images.pexels.com/photos/19341648/pexels-photo-19341648.jpeg"
+    },
+    "product_4": {
+      "description": "Minimalist arrangement of ceramic vases.",
+      "url": "https://images.pexels.com/photos/13907998/pexels-photo-13907998.jpeg"
+    }
+  },
+  "instructions_to_main_agent": [
+    "Execute Phase 1: Setup routing (react-router-dom) separating Storefront (/) and Admin Panel (/admin).",
+    "Execute Phase 2: Implement Storefront pages (Home, Product Detail, Cart, Guest Checkout, Contact). All storefront text MUST be in Danish.",
+    "Execute Phase 3: Implement Admin Panel pages (Dashboard KPIs, Products CRUD, Orders, Messages).",
+    "Execute Phase 4: Implement Page Builder functionality in Admin (using grapesjs).",
+    "Use 'Playfair Display' for storefront headings. Import via Google Fonts.",
+    "DO NOT use App.css with text-align: center. Remove default Create React App boilerplate styles.",
+    "For the Page Builder, ensure the builder canvas renders without conflicting with the Admin Panel's Tailwind CSS.",
+    "Integrate QuickPay visually in the checkout flow (guest checkout means no passwords/accounts).",
+    "Ensure Shadcn components are utilized heavily in the Admin panel for speed and consistency, customized to use the Manrope font.",
+    "Use sonner for toast notifications across both Storefront and Admin.",
+    "Include data-testid attributes on all interactive elements (buttons, inputs, links)."
+  ],
+  "accessibility": {
+    "contrast": "Ensure text meets APCA standards. Do not use transparent backgrounds under text overlaying images.",
+    "testing_attributes": "All interactive and key informational elements MUST include a data-testid attribute (e.g., data-testid='checkout-submit-button').",
+    "focus_states": "Must have HIGHER contrast than default state. Do not rely on outline: none without providing a custom focus ring."
+  },
+  "component_paths": {
+    "shadcn_ui": "/app/frontend/src/components/ui/"
+  },
+  "required_dependencies": [
+    "lucide-react",
+    "framer-motion",
+    "recharts",
+    "grapesjs",
+    "grapesjs-react",
+    "sonner",
+    "@phosphor-icons/react"
+  ]
+}

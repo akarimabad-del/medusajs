@@ -1,0 +1,64 @@
+import "@/App.css";
+import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { Toaster } from "@/components/ui/sonner";
+import { CartProvider } from "@/store/CartContext";
+import { AuthProvider } from "@/store/AuthContext";
+import StoreLayout from "@/components/store/StoreLayout";
+import Home from "@/pages/store/Home";
+import Shop from "@/pages/store/Shop";
+import ProductPage from "@/pages/store/ProductPage";
+import CartPage from "@/pages/store/CartPage";
+import CheckoutPage from "@/pages/store/CheckoutPage";
+import ThanksPage from "@/pages/store/ThanksPage";
+import ContactPage from "@/pages/store/ContactPage";
+import DynamicPage from "@/pages/store/DynamicPage";
+import Login from "@/pages/admin/Login";
+import AdminLayout from "@/pages/admin/AdminLayout";
+import Dashboard from "@/pages/admin/Dashboard";
+import Products from "@/pages/admin/Products";
+import ProductForm from "@/pages/admin/ProductForm";
+import Orders from "@/pages/admin/Orders";
+import Messages from "@/pages/admin/Messages";
+import Pages from "@/pages/admin/Pages";
+import PageBuilder from "@/pages/admin/PageBuilder";
+import SettingsPage from "@/pages/admin/SettingsPage";
+
+function App() {
+  return (
+    <div className="App">
+      <AuthProvider>
+        <CartProvider>
+          <BrowserRouter>
+            <Routes>
+              <Route element={<StoreLayout />}>
+                <Route path="/" element={<Home />} />
+                <Route path="/shop" element={<Shop />} />
+                <Route path="/produkt/:slug" element={<ProductPage />} />
+                <Route path="/kurv" element={<CartPage />} />
+                <Route path="/checkout" element={<CheckoutPage />} />
+                <Route path="/tak/:orderId" element={<ThanksPage />} />
+                <Route path="/kontakt" element={<ContactPage />} />
+                <Route path="/side/:slug" element={<DynamicPage />} />
+              </Route>
+              <Route path="/admin/login" element={<Login />} />
+              <Route path="/admin" element={<AdminLayout />}>
+                <Route index element={<Dashboard />} />
+                <Route path="produkter" element={<Products />} />
+                <Route path="produkter/ny" element={<ProductForm />} />
+                <Route path="produkter/:id" element={<ProductForm />} />
+                <Route path="ordrer" element={<Orders />} />
+                <Route path="beskeder" element={<Messages />} />
+                <Route path="sider" element={<Pages />} />
+                <Route path="sider/:id/rediger" element={<PageBuilder />} />
+                <Route path="indstillinger" element={<SettingsPage />} />
+              </Route>
+            </Routes>
+          </BrowserRouter>
+          <Toaster position="top-center" richColors />
+        </CartProvider>
+      </AuthProvider>
+    </div>
+  );
+}
+
+export default App;
