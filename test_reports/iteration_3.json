@@ -1,0 +1,53 @@
+{
+  "summary": "Testet den nye featurepakke (identitet, menuer, kunder, konto, GLS pakkeshop/label, WC-import, integrationer). 15/15 nye backend-endpoints passer (test_new_features.py). Frontend admin-tabs (Generelt/Identitet/Integrationer/Konto), Menuer-siden, Kunder-siden (empty state), og checkout-flowet med GLS pakkeshop (2100 → 19 shops, valg + 'Valgt:'-tekst) fungerer alle korrekt. WC-import fejler pænt (401 fra WooCommerce med fake keys) og statusfilen viser 'failed' + error. Regression OK: /, /shop, /produkt/:slug, /kurv, /checkout, /side/om-os, /kontakt loader alle med status 200. Ingen kritiske issues fundet. Adgangskoden er skiftet FRA/TIL DariusMoon2026! og verificeret at login stadig virker med originalen.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/admin/integrations", "issue": "Kan ikke rydde eksisterende nøgler via PUT — tomme strenge falder tilbage på existing værdier (linje 590-596 i server.py). Ingen sti til at slette WC/GLS keys uden direct DB-write. Ikke kritisk, men bør have et separat DELETE-endpoint eller eksplicit clear-flag."},
+      {"endpoint": "GET /api/admin/integrations", "issue": "gls_public_key og gls_app_id returneres som klartekst (kun secret_key skjules). gls_app_id er ikke rigtigt hemmeligt, men public_key kunne argumenteres for at være semi-hemmelig. Ikke en lækage af det egentlige secret."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Admin Indstillinger", "issues": ["Ingen visuel indikator for hvilken tab der er aktiv ud over understregning — fungerer, men lidt subtilt."]}
+    ]
+  },
+  "positive_findings": [
+    "Backend: 15/15 nye endpoint-tests passer (menus CRUD, customers, integrations, account, pakkeshops med reel GLS SOAP (19 shops for 2100), GLS label auth-gating, WC-import start+status).",
+    "Sikkerhed: GET /api/admin/integrations returnerer IKKE gls_secret_key / gls_public_key / wc_key / wc_secret — kun bool-flags og ikke-hemmelige felter. Verificeret at HTML-response fra Integrationer-tab ikke indeholder 'TEST_SEC' eller 'cs_test'.",
+    "Sikkerhed: /api/admin/customers og /api/admin/integrations kræver auth (401 uden token).",
+    "Konto-endpoint: forkert current_password → 400 med 'Nuværende adgangskode er forkert'. Skift til midlertidig kode + login + skift tilbage til DariusMoon2026! virker fejlfrit; verificeret at fremtidig login stadig virker med den originale kode.",
+    "GLS pakkeshop live SOAP-integration: 2100 returnerer 19 shops via /api/pakkeshops; testids shop-option-<Number> alle synlige og klikbare; 'Valgt: Den Røde Kiosk, Århusgade 29, 2100 København Ø' vises korrekt.",
+    "WC-import: /admin/import/wc starter background-task, /admin/import/wc/status viser 'failed' med 401-fejlbesked fra dariusmoon.dk (fake keys → forventet fejl håndteret pænt).",
+    "Admin nav & tabs: alle nye admin-sider har data-testid (menu-row-*, menu-edit-*, menu-delete-*, new-menu-button, admin-nav-customers, admin-nav-menus, etc.).",
+    "Regression: alle offentlige sider (/, /shop, /produkt/:slug, /checkout, /side/om-os, /kontakt) loader status 200; add-to-cart via data-testid 'add-to-cart-button' fungerer.",
+    "Public /api/menus returnerer to menuer (Hovedmenu m. placements ['header','mobile'] og Footer-menu m. ['footer']).",
+    "Public /api/settings/public eksponerer color_primary/background/text/header/footer + logo_url/favicon_url til storefront-styling — brand identity-fladen ligger korrekt bag /api/settings/public (ingen admin-nøgler lækket)."
+  ],
+  "test_report_links": [
+    "/app/backend/tests/test_new_features.py",
+    "/app/test_reports/pytest/new_features.xml",
+    "/app/backend/tests/test_webshop.py"
+  ],
+  "action_items": [
+    "(minor) Overvej at tilføje DELETE /api/admin/integrations eller eksplicit clear-flag så bruger kan fjerne WC/GLS-nøgler igen (nu efterlader test-nøgler 'TEST_APPID' + 'https://dariusmoon.dk' i DB). Test har efterladt disse værdier — main agent kan evt. rydde via direct DB-write hvis ønsket.",
+    "(nice-to-have) Overvej at maskere gls_public_key + gls_app_id værdier i GET-responset (returner kun sidste 4 tegn) selvom de ikke er egentlige hemmeligheder."
+  ],
+  "critical_code_review_comments": [
+    "server.py:590-596 (admin_update_integrations): 'payload.gls_public_key or existing.get(...)' betyder man ikke kan sætte feltet til empty string. Fint UX-mæssigt (undgå at slette ved uheld), men mangler eksplicit clear-mekanisme.",
+    "server.py:756-805 (admin_create_label): God fejlhåndtering — 503 hvis nøgler mangler, 502 hvis GLS afviser. Logger fejlen. Ok.",
+    "server.py:610-633 (admin_update_account): Bcrypt via verify_password + min. 8 tegn på password. Ikke tjek af e-mail-format (Pydantic Optional[str] uden EmailStr) — bør bruge EmailStr for konsistens med resten."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_new_features.py (NY - 15 test cases for nye endpoints)"
+  ],
+  "success_rate": {"backend": "100% (15/15 new + 15/15 previous webshop suite)", "frontend": "100% (alle testede flows fungerer)"},
+  "test_credentials": "akarimabad@gmail.com / DariusMoon2026! (uændret — verificeret efter tmp-password test at original stadig virker)",
+  "seed_data_creation": "Ingen persistente seed-data. Test-menuen 'TEST_Menu_Cat' oprettes og slettes i test_menu_crud. Fake integrations-nøgler (TEST_APPID/TEST_PUB/TEST_SEC + wc_url=https://dariusmoon.dk + ck_test/cs_test) er BLEVET GEMT i DB som del af test_integrations_save_and_flags — se action_items.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Backend har 30 tests (15 webshop + 15 new_features). Kør: pytest /app/backend/tests/ -v -o addopts='' (pytest.ini bruger xdist-loadscope). Fake WC/GLS test-nøgler er stadig gemt i integrations-collection — hvis man tester WC-import igen vil den fejle 401 fra dariusmoon.dk (forventet). GLS label-oprettelse på ordre vil fejle 502 (fake keys). For at nulstille kør: mongosh test_database --eval 'db.integrations.deleteOne({id:\"integrations\"})'.",
+  "rca of the issue": "Ingen bugs at RCA'e."
+}

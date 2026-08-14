@@ -13,6 +13,7 @@ const STATUS_VARIANT = { paid: "default", shipped: "default", completed: "defaul
 export default function Orders() {
   const [orders, setOrders] = useState(null);
   const [selected, setSelected] = useState(null);
+  const [labelBusy, setLabelBusy] = useState(false);
 
   const load = () => api.get("/admin/orders").then((r) => setOrders(r.data)).catch(() => setOrders([]));
 
@@ -35,6 +36,30 @@ export default function Orders() {
     toast.success("Ordre slettet");
     setSelected(null);
     load();
+  };
+
+  const createLabel = async (o) => {
+    setLabelBusy(true);
+    try {
+      const r = await api.post(`/admin/orders/${o.id}/label`);
+      toast.success(r.data.already_created ? "Label findes allerede" : "GLS-label oprettet");
+      setSelected((s) => (s ? { ...s, label_data: "ok", tracking_id: r.data.tracking_id } : s));
+      load();
+    } catch (e) {
+      toast.error(e?.response?.data?.detail || "Kunne ikke oprette label");
+    } finally {
+      setLabelBusy(false);
+    }
+  };
+
+  const downloadLabel = async (o) => {
+    try {
+      const r = await api.get(`/admin/orders/${o.id}/label`, { responseType: "blob" });
+      const url = URL.createObjectURL(new Blob([r.data], { type: "application/pdf" }));
+      window.open(url, "_blank");
+    } catch {
+      toast.error("Ingen label at downloade");
+    }
   };
 
   return (
@@ -120,6 +145,33 @@ export default function Orders() {
                     <div className="flex justify-between text-muted-foreground"><span>Fragt</span><span>{selected.shipping === 0 ? "Gratis" : dkk(selected.shipping)}</span></div>
                     <div className="flex justify-between font-semibold"><span>Total</span><span>{dkk(selected.total)}</span></div>
                   </div>
+                </div>
+                {selected.pakkeshop && (
+                  <div>
+                    <p className="text-xs tracking-[0.15em] uppercase text-muted-foreground mb-2">GLS Pakkeshop</p>
+                    <p>{selected.pakkeshop.name}</p>
+                    <p className="text-muted-foreground">{selected.pakkeshop.street}, {selected.pakkeshop.zip_code} {selected.pakkeshop.city}</p>
+                  </div>
+                )}
+                <div className="border-t border-border pt-4">
+                  <p className="text-xs tracking-[0.15em] uppercase text-muted-foreground mb-3">Forsendelse (GLS)</p>
+                  {selected.label_data ? (
+                    <div className="flex items-center gap-3">
+                      <button data-testid="download-label" onClick={() => downloadLabel(selected)} className="text-sm px-4 py-2 border border-border rounded-sm hover:bg-accent transition-colors">
+                        Download label (PDF)
+                      </button>
+                      {selected.tracking_id && <span className="text-sm text-muted-foreground">Tracking: {selected.tracking_id}</span>}
+                    </div>
+                  ) : (
+                    <button
+                      data-testid="create-label"
+                      onClick={() => createLabel(selected)}
+                      disabled={labelBusy}
+                      className="text-sm px-4 py-2 bg-primary text-primary-foreground rounded-sm hover:opacity-90 transition-opacity disabled:opacity-50"
+                    >
+                      {labelBusy ? "Opretter…" : "Opret GLS-label"}
+                    </button>
+                  )}
                 </div>
               </div>
             </>

@@ -4,6 +4,7 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -250,6 +251,13 @@ DEFAULT_SETTINGS = {
     "shipping_price": 49.0,
     "free_shipping_over": 499.0,
     "announcement": "",
+    "logo_url": "",
+    "favicon_url": "",
+    "color_primary": "#292524",
+    "color_background": "#FAFAF9",
+    "color_text": "#1C1917",
+    "color_header": "#FFFFFF",
+    "color_footer": "#FFFFFF",
 }
 
 
@@ -259,6 +267,13 @@ class SettingsIn(BaseModel):
     shipping_price: float = 49.0
     free_shipping_over: float = 499.0
     announcement: str = ""
+    logo_url: str = ""
+    favicon_url: str = ""
+    color_primary: str = "#292524"
+    color_background: str = "#FAFAF9"
+    color_text: str = "#1C1917"
+    color_header: str = "#FFFFFF"
+    color_footer: str = "#FFFFFF"
 
 
 async def get_settings():
@@ -275,6 +290,13 @@ async def public_settings():
         "shipping_price": s.get("shipping_price", 49.0),
         "free_shipping_over": s.get("free_shipping_over", 499.0),
         "announcement": s.get("announcement", ""),
+        "logo_url": s.get("logo_url", ""),
+        "favicon_url": s.get("favicon_url", ""),
+        "color_primary": s.get("color_primary", "#292524"),
+        "color_background": s.get("color_background", "#FAFAF9"),
+        "color_text": s.get("color_text", "#1C1917"),
+        "color_header": s.get("color_header", "#FFFFFF"),
+        "color_footer": s.get("color_footer", "#FFFFFF"),
         "quickpay_enabled": bool(QP_API_KEY),
     }
 
@@ -338,6 +360,8 @@ class Customer(BaseModel):
 class CheckoutIn(BaseModel):
     customer: Customer
     items: List[CartItem] = Field(min_length=1)
+    shipping_method: str = "home"
+    pakkeshop: Optional[dict] = None
 
 
 async def qp_request(method: str, path: str, body=None):
@@ -388,10 +412,25 @@ async def create_checkout(payload: CheckoutIn):
         "total": round(total, 2),
         "currency": "DKK",
         "status": "pending",
+        "shipping_method": payload.shipping_method,
+        "pakkeshop": payload.pakkeshop,
         "quickpay_id": None,
         "created_at": now_iso(),
     }
     await db.orders.insert_one(order)
+
+    cust = payload.customer.model_dump()
+    cust["email"] = cust["email"].lower()
+    existing_c = await db.customers.find_one({"email": cust["email"]})
+    if existing_c:
+        await db.customers.update_one(
+            {"email": cust["email"]},
+            {"$set": cust, "$inc": {"orders_count": 1, "total_spent": round(total, 2)}},
+        )
+    else:
+        await db.customers.insert_one(
+            {**cust, "id": new_id(), "orders_count": 1, "total_spent": round(total, 2), "created_at": now_iso()}
+        )
 
     if not QP_API_KEY:
         raise HTTPException(503, "QuickPay er ikke konfigureret endnu. Tilføj API-nøgler i backendens .env-fil.")
@@ -513,6 +552,479 @@ async def admin_mark_read(mid: str, admin=Depends(get_admin)):
 async def admin_delete_message(mid: str, admin=Depends(get_admin)):
     await db.messages.delete_one({"id": mid})
     return {"ok": True}
+
+
+# ---------- Integration keys (admin-only, aldrig eksponeret offentligt) ----------
+
+async def get_integrations():
+    return await db.integrations.find_one({"id": "integrations"}) or {}
+
+
+class IntegrationsIn(BaseModel):
+    gls_app_id: str = ""
+    gls_public_key: str = ""
+    gls_secret_key: str = ""
+    gls_simulate: bool = True
+    wc_url: str = ""
+    wc_key: str = ""
+    wc_secret: str = ""
+
+
+@api.get("/admin/integrations")
+async def admin_get_integrations(admin=Depends(get_admin)):
+    doc = await get_integrations()
+    return {
+        "gls_configured": bool(doc.get("gls_app_id") and doc.get("gls_public_key") and doc.get("gls_secret_key")),
+        "gls_app_id": doc.get("gls_app_id", ""),
+        "gls_simulate": doc.get("gls_simulate", True),
+        "wc_configured": bool(doc.get("wc_url") and doc.get("wc_key") and doc.get("wc_secret")),
+        "wc_url": doc.get("wc_url", ""),
+    }
+
+
+@api.put("/admin/integrations")
+async def admin_update_integrations(payload: IntegrationsIn, admin=Depends(get_admin)):
+    existing = await get_integrations()
+    doc = {
+        "id": "integrations",
+        "gls_app_id": payload.gls_app_id or existing.get("gls_app_id", ""),
+        "gls_public_key": payload.gls_public_key or existing.get("gls_public_key", ""),
+        "gls_secret_key": payload.gls_secret_key or existing.get("gls_secret_key", ""),
+        "gls_simulate": payload.gls_simulate,
+        "wc_url": payload.wc_url or existing.get("wc_url", ""),
+        "wc_key": payload.wc_key or existing.get("wc_key", ""),
+        "wc_secret": payload.wc_secret or existing.get("wc_secret", ""),
+    }
+    await db.integrations.update_one({"id": "integrations"}, {"$set": doc}, upsert=True)
+    return {
+        "gls_configured": bool(doc["gls_app_id"] and doc["gls_public_key"] and doc["gls_secret_key"]),
+        "gls_app_id": doc["gls_app_id"],
+        "gls_simulate": doc["gls_simulate"],
+        "wc_configured": bool(doc["wc_url"] and doc["wc_key"] and doc["wc_secret"]),
+        "wc_url": doc["wc_url"],
+    }
+
+
+# ---------- Konto (skift e-mail/adgangskode) ----------
+
+class AccountIn(BaseModel):
+    current_password: str
+    new_email: Optional[str] = None
+    new_password: Optional[str] = None
+
+
+@api.put("/admin/account")
+async def admin_update_account(payload: AccountIn, admin=Depends(get_admin)):
+    user = await db.users.find_one({"id": admin["id"]})
+    if not verify_password(payload.current_password, user["password_hash"]):
+        raise HTTPException(400, "Nuværende adgangskode er forkert")
+    updates = {}
+    if payload.new_email:
+        email = payload.new_email.lower().strip()
+        if await db.users.find_one({"email": email, "id": {"$ne": user["id"]}}):
+            raise HTTPException(400, "E-mailen er allerede i brug")
+        updates["email"] = email
+    if payload.new_password:
+        if len(payload.new_password) < 8:
+            raise HTTPException(400, "Adgangskoden skal være mindst 8 tegn")
+        updates["password_hash"] = hash_password(payload.new_password)
+    if updates:
+        await db.users.update_one({"id": user["id"]}, {"$set": updates})
+    return {"ok": True, "email": updates.get("email", user["email"])}
+
+
+# ---------- Menuer (megamenu, placering) ----------
+
+class MenuItem(BaseModel):
+    id: str = ""
+    label: str
+    url: str = "/"
+    children: List["MenuItem"] = []
+
+
+MenuItem.model_rebuild()
+
+
+class MenuIn(BaseModel):
+    name: str
+    placements: List[str] = []
+    items: List[MenuItem] = []
+
+
+@api.get("/menus")
+async def public_menus():
+    return await db.menus.find({}, {"_id": 0}).to_list(50)
+
+
+@api.post("/admin/menus")
+async def admin_create_menu(payload: MenuIn, admin=Depends(get_admin)):
+    doc = payload.model_dump()
+    doc.update({"id": new_id(), "created_at": now_iso()})
+    await db.menus.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api.put("/admin/menus/{mid}")
+async def admin_update_menu(mid: str, payload: MenuIn, admin=Depends(get_admin)):
+    result = await db.menus.update_one({"id": mid}, {"$set": payload.model_dump()})
+    if result.matched_count == 0:
+        raise HTTPException(404, "Menu ikke fundet")
+    return await db.menus.find_one({"id": mid}, {"_id": 0})
+
+
+@api.delete("/admin/menus/{mid}")
+async def admin_delete_menu(mid: str, admin=Depends(get_admin)):
+    await db.menus.delete_one({"id": mid})
+    return {"ok": True}
+
+
+# ---------- Kunder ----------
+
+@api.get("/admin/customers")
+async def admin_list_customers(admin=Depends(get_admin)):
+    return await db.customers.find({}, {"_id": 0}).sort("created_at", -1).to_list(1000)
+
+
+# ---------- GLS Pakkeshops (offentlig søgning) ----------
+
+async def fetch_gls_shops(zip_code):
+    soap = ('<?xml version="1.0" encoding="utf-8"?>'
+            '<soap:Envelope xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">'
+            f'<soap:Body><GetParcelShopsInZipcode xmlns="http://gls.dk/webservices/"><zipcode>{zip_code}</zipcode></GetParcelShopsInZipcode></soap:Body></soap:Envelope>')
+    try:
+        async with httpx.AsyncClient(timeout=60) as http:
+            r = await http.post(
+                "https://gls.dk/webservices_v2/wsPakkeshop.asmx",
+                content=soap,
+                headers={"Content-Type": "text/xml; charset=utf-8", "SOAPAction": "http://gls.dk/webservices/GetParcelShopsInZipcode"},
+            )
+        if r.status_code != 200:
+            logger.error("GLS SOAP error %s: %s", r.status_code, r.text[:300])
+            return []
+        import xml.etree.ElementTree as ET
+
+        root = ET.fromstring(r.content)
+
+        def find(node, name):
+            for c in node.iter():
+                if c.tag.endswith(name):
+                    return c.text or ""
+            return ""
+
+        shops = []
+        for p in root.iter():
+            if p.tag.endswith("PakkeshopData"):
+                num = find(p, "Number")
+                if not num:
+                    continue
+                shops.append({
+                    "number": num,
+                    "name": find(p, "CompanyName"),
+                    "street": find(p, "Streetname"),
+                    "zip_code": find(p, "ZipCode"),
+                    "city": find(p, "CityName"),
+                })
+        return shops
+    except Exception as e:
+        logger.error("GLS fetch failed: %s", e)
+        return []
+
+
+@api.get("/pakkeshops")
+async def pakkeshops(postal_code: str):
+    z = postal_code.strip().replace(" ", "")
+    if not (z.isdigit() and len(z) == 4):
+        raise HTTPException(400, "Postnummer skal være 4 cifre")
+    shops = await fetch_gls_shops(z)
+    if not shops:
+        # prøv nærliggende postnumre hvis zippet ikke selv har shops
+        for delta in (1, -1, 2, -2, 3, -3, 5, -5, 10, -10):
+            shops = await fetch_gls_shops(str(int(z) + delta).zfill(4))
+            if shops:
+                break
+    return shops[:20]
+
+
+# ---------- GLS Click & Ship labels ----------
+
+def gls_auth(username, secret, body=""):
+    digest = hmac.new(secret.encode(), (username + body).encode(), hashlib.sha256).digest()
+    return (username, base64.b64encode(digest).decode().rstrip("="))
+
+
+@api.post("/admin/orders/{oid}/label")
+async def admin_create_label(oid: str, admin=Depends(get_admin)):
+    import json as _json
+
+    order = await db.orders.find_one({"id": oid})
+    if not order:
+        raise HTTPException(404, "Ordre ikke fundet")
+    if order.get("label_data"):
+        return {"tracking_id": order.get("tracking_id", ""), "already_created": True}
+    ints = await get_integrations()
+    if not (ints.get("gls_app_id") and ints.get("gls_public_key") and ints.get("gls_secret_key")):
+        raise HTTPException(503, "GLS-nøgler mangler. Tilføj dem under Indstillinger → Integrationer.")
+    shipment = {
+        "ClientReferenceCode": order["order_number"],
+        "ShipmentDate": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+        "Consignee": {
+            "Name": order["customer"]["name"],
+            "Email": order["customer"]["email"],
+            "Street": order["customer"].get("address", ""),
+            "ZipCode": order["customer"].get("postal_code", ""),
+            "City": order["customer"].get("city", ""),
+            "CountryCode": "DK",
+        },
+        "Parcels": [{"Weight": 1.0}],
+    }
+    if order.get("pakkeshop"):
+        shipment["Services"] = {"ShopDelivery": order["pakkeshop"]["number"]}
+    body = _json.dumps(shipment, separators=(",", ":"), ensure_ascii=False)
+    headers = {"X-APPID": ints["gls_app_id"], "Content-Type": "application/json"}
+    if ints.get("gls_simulate", True):
+        headers["X_SIMULATE"] = "1"
+    async with httpx.AsyncClient(timeout=30) as http:
+        r = await http.post(
+            "https://clickandshipapi.gls.dk/v3/shipments/",
+            content=body,
+            headers=headers,
+            auth=gls_auth(ints["gls_public_key"], ints["gls_secret_key"], body),
+        )
+    if r.status_code >= 400:
+        logger.error("GLS shipment error %s: %s", r.status_code, r.text)
+        raise HTTPException(502, f"GLS-anmodning fejlede ({r.status_code})")
+    data = r.json() if r.content else {}
+    shipment_id = data.get("ShipmentId") or data.get("id")
+    tracking = data.get("TrackingId", "")
+    label = data.get("PDF") or data.get("label") or ""
+    await db.orders.update_one(
+        {"id": oid},
+        {"$set": {"gls_shipment_id": shipment_id, "tracking_id": tracking, "label_data": label, "status": "shipped"}},
+    )
+    return {"tracking_id": tracking, "has_label": bool(label)}
+
+
+@api.get("/admin/orders/{oid}/label")
+async def admin_get_label(oid: str, admin=Depends(get_admin)):
+    order = await db.orders.find_one({"id": oid})
+    if not order or not order.get("label_data"):
+        raise HTTPException(404, "Ingen label oprettet endnu")
+    return Response(content=base64.b64decode(order["label_data"]), media_type="application/pdf")
+
+
+# ---------- WooCommerce import ----------
+
+WC_STATUS_MAP = {"completed": "completed", "processing": "paid", "on-hold": "paid", "pending": "pending", "cancelled": "cancelled", "refunded": "cancelled", "failed": "payment_failed"}
+
+
+def strip_html(text):
+    return re.sub(r"<[^>]+>", "", text or "").replace("&nbsp;", " ").strip()
+
+
+def fnum(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+async def wc_get(http, ints, resource, page):
+    url = f"{ints['wc_url'].rstrip('/')}/wp-json/wc/v3/{resource}"
+    r = await http.get(url, auth=(ints["wc_key"], ints["wc_secret"]), params={"per_page": 100, "page": page}, timeout=60)
+    r.raise_for_status()
+    return r.json()
+
+
+async def run_wc_import():
+    ints = await get_integrations()
+    counts = {"categories": 0, "products": 0, "customers": 0, "orders": 0}
+    try:
+        async with httpx.AsyncClient() as http:
+            cat_map = {}
+            page = 1
+            while True:
+                rows = await wc_get(http, ints, "products/categories", page)
+                if not rows:
+                    break
+                for c in rows:
+                    slug = slugify(c["name"])
+                    if not await db.categories.find_one({"slug": slug}):
+                        await db.categories.insert_one({"id": new_id(), "name": c["name"], "slug": slug})
+                    cat_map[c["id"]] = slug
+                    counts["categories"] += 1
+                if len(rows) < 100:
+                    break
+                page += 1
+
+            page = 1
+            while True:
+                rows = await wc_get(http, ints, "products", page)
+                if not rows:
+                    break
+                for p in rows:
+                    images = []
+                    for img in (p.get("images") or [])[:5]:
+                        try:
+                            ir = await http.get(img["src"], timeout=60, follow_redirects=True)
+                            if ir.status_code == 200 and len(ir.content) < 5 * 1024 * 1024:
+                                mid = new_id()
+                                await db.media.insert_one({
+                                    "id": mid,
+                                    "content_type": ir.headers.get("content-type", "image/jpeg"),
+                                    "data": base64.b64encode(ir.content).decode(),
+                                    "created_at": now_iso(),
+                                })
+                                images.append(f"/api/media/{mid}")
+                        except Exception:
+                            pass
+                    cat_slug = cat_map.get((p.get("categories") or [{}])[0].get("id"), "")
+                    stock = p.get("stock_quantity") or 0
+                    if p.get("stock_status") == "outofstock":
+                        stock = 0
+                    doc = {
+                        "name": p.get("name", "Produkt"),
+                        "slug": slugify(p.get("name", "produkt")) + f"-{p['id']}",
+                        "description": strip_html(p.get("description") or p.get("short_description")),
+                        "price": fnum(p.get("regular_price")) or fnum(p.get("price")) or 0,
+                        "sale_price": fnum(p.get("sale_price")),
+                        "stock": stock,
+                        "category": cat_slug,
+                        "images": images,
+                        "featured": bool(p.get("featured")),
+                        "active": p.get("status") == "publish",
+                        "wc_id": p["id"],
+                        "updated_at": now_iso(),
+                    }
+                    await db.products.update_one(
+                        {"wc_id": p["id"]},
+                        {"$set": doc, "$setOnInsert": {"id": new_id(), "created_at": now_iso()}},
+                        upsert=True,
+                    )
+                    counts["products"] += 1
+                if len(rows) < 100:
+                    break
+                page += 1
+
+            page = 1
+            while True:
+                try:
+                    rows = await wc_get(http, ints, "customers", page)
+                except Exception:
+                    break
+                if not rows:
+                    break
+                for c in rows:
+                    email = (c.get("email") or "").lower()
+                    if not email:
+                        continue
+                    b = c.get("billing") or {}
+                    doc = {
+                        "name": f"{c.get('first_name', '')} {c.get('last_name', '')}".strip() or email,
+                        "email": email,
+                        "phone": b.get("phone", ""),
+                        "address": b.get("address_1", ""),
+                        "postal_code": b.get("postcode", ""),
+                        "city": b.get("city", ""),
+                        "wc_id": c["id"],
+                    }
+                    await db.customers.update_one(
+                        {"email": email},
+                        {"$set": doc, "$setOnInsert": {"id": new_id(), "orders_count": 0, "total_spent": 0, "created_at": now_iso()}},
+                        upsert=True,
+                    )
+                    counts["customers"] += 1
+                if len(rows) < 100:
+                    break
+                page += 1
+
+            page = 1
+            while True:
+                try:
+                    rows = await wc_get(http, ints, "orders", page)
+                except Exception:
+                    break
+                if not rows:
+                    break
+                for o in rows:
+                    b = o.get("billing") or {}
+                    email = (b.get("email") or "").lower()
+                    items = [
+                        {"product_id": "", "name": li.get("name", ""), "price": fnum(li.get("price")) or 0, "quantity": li.get("quantity", 1)}
+                        for li in o.get("line_items", [])
+                    ]
+                    doc = {
+                        "order_number": f"WC-{o.get('number', o['id'])}",
+                        "customer": {
+                            "name": f"{b.get('first_name', '')} {b.get('last_name', '')}".strip(),
+                            "email": email,
+                            "phone": b.get("phone", ""),
+                            "address": b.get("address_1", ""),
+                            "postal_code": b.get("postcode", ""),
+                            "city": b.get("city", ""),
+                        },
+                        "items": items,
+                        "subtotal": fnum(o.get("total")) or 0,
+                        "shipping": fnum(o.get("shipping_total")) or 0,
+                        "total": fnum(o.get("total")) or 0,
+                        "currency": o.get("currency", "DKK"),
+                        "status": WC_STATUS_MAP.get(o.get("status"), "completed"),
+                        "quickpay_id": None,
+                        "wc_id": o["id"],
+                    }
+                    await db.orders.update_one(
+                        {"wc_id": o["id"]},
+                        {"$set": doc, "$setOnInsert": {"id": new_id(), "created_at": o.get("date_created") or now_iso()}},
+                        upsert=True,
+                    )
+                    if email:
+                        await db.customers.update_one(
+                            {"email": email},
+                            {"$setOnInsert": {"id": new_id(), "name": doc["customer"]["name"], "created_at": now_iso()}},
+                            upsert=True,
+                        )
+                    counts["orders"] += 1
+                if len(rows) < 100:
+                    break
+                page += 1
+
+            # Genberegn kundestatistik ud fra ordrer
+            async for c in db.customers.find({}, {"_id": 0, "email": 1}):
+                orders = await db.orders.find({"customer.email": c["email"]}).to_list(1000)
+                await db.customers.update_one(
+                    {"email": c["email"]},
+                    {"$set": {"orders_count": len(orders), "total_spent": round(sum(o.get("total", 0) for o in orders), 2)}},
+                )
+
+        await db.migration_runs.update_one(
+            {"id": "wc"}, {"$set": {"status": "completed", "counts": counts, "finished_at": now_iso()}}, upsert=True
+        )
+    except Exception as e:
+        logger.error("WC import failed: %s", e)
+        await db.migration_runs.update_one(
+            {"id": "wc"}, {"$set": {"status": "failed", "error": str(e), "counts": counts, "finished_at": now_iso()}}, upsert=True
+        )
+
+
+@api.post("/admin/import/wc")
+async def admin_start_wc_import(admin=Depends(get_admin)):
+    ints = await get_integrations()
+    if not (ints.get("wc_url") and ints.get("wc_key") and ints.get("wc_secret")):
+        raise HTTPException(400, "WooCommerce-nøgler mangler. Gem dem herover først.")
+    run = await db.migration_runs.find_one({"id": "wc"})
+    if run and run.get("status") == "running":
+        return {"status": "running"}
+    await db.migration_runs.update_one(
+        {"id": "wc"}, {"$set": {"status": "running", "started_at": now_iso(), "counts": {}, "error": ""}}, upsert=True
+    )
+    asyncio.create_task(run_wc_import())
+    return {"status": "running"}
+
+
+@api.get("/admin/import/wc/status")
+async def admin_wc_import_status(admin=Depends(get_admin)):
+    run = await db.migration_runs.find_one({"id": "wc"}, {"_id": 0})
+    return run or {"status": "never"}
 
 
 # ---------- Pages (drag & drop builder) ----------
@@ -677,6 +1189,28 @@ async def seed():
 
     if await db.settings.count_documents({}) == 0:
         await db.settings.insert_one(dict(DEFAULT_SETTINGS))
+
+    if await db.menus.count_documents({}) == 0:
+        await db.menus.insert_one({
+            "id": new_id(), "name": "Hovedmenu", "placements": ["header", "mobile"],
+            "items": [
+                {"id": new_id(), "label": "Forside", "url": "/", "children": []},
+                {"id": new_id(), "label": "Shop", "url": "/shop", "children": []},
+                {"id": new_id(), "label": "Om os", "url": "/side/om-os", "children": []},
+                {"id": new_id(), "label": "Kontakt", "url": "/kontakt", "children": []},
+            ],
+            "created_at": now_iso(),
+        })
+        await db.menus.insert_one({
+            "id": new_id(), "name": "Footer-menu", "placements": ["footer"],
+            "items": [
+                {"id": new_id(), "label": "Shop", "url": "/shop", "children": []},
+                {"id": new_id(), "label": "Om os", "url": "/side/om-os", "children": []},
+                {"id": new_id(), "label": "Handelsbetingelser", "url": "/side/handelsbetingelser", "children": []},
+                {"id": new_id(), "label": "Kontakt", "url": "/kontakt", "children": []},
+            ],
+            "created_at": now_iso(),
+        })
 
     if await db.categories.count_documents({}) == 0:
         for c in SAMPLE_CATEGORIES:

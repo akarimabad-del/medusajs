@@ -22,6 +22,8 @@ import Messages from "@/pages/admin/Messages";
 import Pages from "@/pages/admin/Pages";
 import PageBuilder from "@/pages/admin/PageBuilder";
 import SettingsPage from "@/pages/admin/SettingsPage";
+import Menus from "@/pages/admin/Menus";
+import Customers from "@/pages/admin/Customers";
 
 function App() {
   return (
@@ -51,6 +53,8 @@ function App() {
                 <Route path="sider" element={<Pages />} />
                 <Route path="sider/:id/rediger" element={<PageBuilder />} />
                 <Route path="indstillinger" element={<SettingsPage />} />
+                <Route path="menuer" element={<Menus />} />
+                <Route path="kunder" element={<Customers />} />
               </Route>
             </Routes>
           </BrowserRouter>

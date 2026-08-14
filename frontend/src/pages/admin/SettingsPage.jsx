@@ -1,20 +1,56 @@
-import { useEffect, useState } from "react";
-import { api, formatApiError } from "@/lib/api";
+import { useEffect, useRef, useState } from "react";
+import { api, mediaUrl, formatApiError } from "@/lib/api";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 
+const TABS = ["Generelt", "Identitet", "Integrationer", "Konto"];
+
+const COLOR_FIELDS = [
+  { key: "color_primary", label: "Primærfarve (knappe, links)" },
+  { key: "color_background", label: "Baggrundsfarve" },
+  { key: "color_text", label: "Tekstfarve" },
+  { key: "color_header", label: "Header-baggrund" },
+  { key: "color_footer", label: "Footer-baggrund" },
+];
+
 export default function SettingsPage() {
+  const [tab, setTab] = useState("Generelt");
   const [form, setForm] = useState(null);
+  const [integrations, setIntegrations] = useState(null);
+  const [glsForm, setGlsForm] = useState({ gls_app_id: "", gls_public_key: "", gls_secret_key: "", gls_simulate: true });
+  const [wcForm, setWcForm] = useState({ wc_url: "", wc_key: "", wc_secret: "" });
+  const [wcStatus, setWcStatus] = useState(null);
+  const [account, setAccount] = useState({ current_password: "", new_email: "", new_password: "" });
+  const logoRef = useRef(null);
+  const faviconRef = useRef(null);
 
   useEffect(() => {
     api.get("/admin/settings").then((r) => setForm(r.data)).catch(() => {});
+    api.get("/admin/integrations").then((r) => {
+      setIntegrations(r.data);
+      setGlsForm({ gls_app_id: r.data.gls_app_id || "", gls_public_key: "", gls_secret_key: "", gls_simulate: r.data.gls_simulate });
+      setWcForm({ wc_url: r.data.wc_url || "", wc_key: "", wc_secret: "" });
+    }).catch(() => {});
+    api.get("/admin/import/wc/status").then((r) => setWcStatus(r.data)).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (wcStatus?.status !== "running") return;
+    const t = setInterval(() => {
+      api.get("/admin/import/wc/status").then((r) => setWcStatus(r.data)).catch(() => {});
+    }, 3000);
+    return () => clearInterval(t);
+  }, [wcStatus?.status]);
+
+  if (!form) return <p className="text-sm text-muted-foreground">Indlæser…</p>;
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
-  const submit = async (e) => {
+  const saveSettings = async (e) => {
     e.preventDefault();
     try {
       await api.put("/admin/settings", {
@@ -28,43 +64,265 @@ export default function SettingsPage() {
     }
   };
 
-  if (!form) return <p className="text-sm text-muted-foreground">Indlæser…</p>;
+  const uploadImage = async (file, key) => {
+    if (!file) return;
+    try {
+      const data = new FormData();
+      data.append("file", file);
+      const r = await api.post("/admin/upload", data);
+      setForm((f) => ({ ...f, [key]: r.data.url }));
+      toast.success("Billede uploadet — husk at gemme");
+    } catch (err) {
+      toast.error(formatApiError(err));
+    }
+  };
+
+  const saveGls = async () => {
+    try {
+      const r = await api.put("/admin/integrations", { ...glsForm });
+      setIntegrations(r.data);
+      toast.success("GLS-indstillinger gemt");
+    } catch (err) {
+      toast.error(formatApiError(err));
+    }
+  };
+
+  const saveWc = async () => {
+    try {
+      const r = await api.put("/admin/integrations", { ...wcForm, gls_simulate: glsForm.gls_simulate });
+      setIntegrations(r.data);
+      toast.success("WooCommerce-nøgler gemt");
+    } catch (err) {
+      toast.error(formatApiError(err));
+    }
+  };
+
+  const startImport = async () => {
+    try {
+      await api.post("/admin/import/wc");
+      setWcStatus({ status: "running" });
+      toast.success("Import startet");
+    } catch (err) {
+      toast.error(formatApiError(err));
+    }
+  };
+
+  const saveAccount = async (e) => {
+    e.preventDefault();
+    try {
+      await api.put("/admin/account", {
+        current_password: account.current_password,
+        new_email: account.new_email || undefined,
+        new_password: account.new_password || undefined,
+      });
+      toast.success("Konto opdateret");
+      setAccount({ current_password: "", new_email: "", new_password: "" });
+    } catch (err) {
+      toast.error(formatApiError(err));
+    }
+  };
 
   return (
     <div className="max-w-2xl" data-testid="admin-settings-page">
       <h1 className="text-2xl font-semibold mb-6">Indstillinger</h1>
 
-      {!form.quickpay_enabled && (
-        <div data-testid="quickpay-warning" className="border border-amber-300 bg-amber-50 text-amber-900 text-sm p-4 mb-6">
-          <strong>QuickPay er ikke konfigureret.</strong> Tilføj <code>QUICKPAY_API_KEY</code> og <code>QUICKPAY_PRIVATE_KEY</code> i backendens <code>.env</code>-fil (findes i QuickPay Manager → Settings → Integration), og genstart backenden.
+      <div className="flex gap-1 mb-6 border-b border-border" data-testid="settings-tabs">
+        {TABS.map((t) => (
+          <button
+            key={t}
+            data-testid={`settings-tab-${t.toLowerCase()}`}
+            onClick={() => setTab(t)}
+            className={`px-4 py-2.5 text-sm transition-colors border-b-2 -mb-px ${tab === t ? "border-primary text-foreground font-medium" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+
+      {tab === "Generelt" && (
+        <form onSubmit={saveSettings} className="bg-card border border-border p-6 space-y-5">
+          {!form.quickpay_enabled && (
+            <div data-testid="quickpay-warning" className="border border-amber-300 bg-amber-50 text-amber-900 text-sm p-4">
+              <strong>QuickPay er ikke konfigureret.</strong> Tilføj <code>QUICKPAY_API_KEY</code> og <code>QUICKPAY_PRIVATE_KEY</code> i backendens <code>.env</code>-fil (QuickPay Manager → Settings → Integration), og genstart backenden.
+            </div>
+          )}
+          <div>
+            <Label htmlFor="sname">Shopnavn</Label>
+            <Input id="sname" data-testid="settings-shop-name" value={form.shop_name} onChange={set("shop_name")} className="mt-1.5 rounded-sm" />
+          </div>
+          <div>
+            <Label htmlFor="semail">Kontakt e-mail</Label>
+            <Input id="semail" type="email" data-testid="settings-contact-email" value={form.contact_email} onChange={set("contact_email")} className="mt-1.5 rounded-sm" />
+          </div>
+          <div className="grid grid-cols-2 gap-5">
+            <div>
+              <Label htmlFor="sship">Fragtpris (DKK)</Label>
+              <Input id="sship" type="number" step="0.01" min="0" data-testid="settings-shipping-price" value={form.shipping_price} onChange={set("shipping_price")} className="mt-1.5 rounded-sm" />
+            </div>
+            <div>
+              <Label htmlFor="sfree">Fri fragt over (DKK)</Label>
+              <Input id="sfree" type="number" step="0.01" min="0" data-testid="settings-free-shipping" value={form.free_shipping_over} onChange={set("free_shipping_over")} className="mt-1.5 rounded-sm" />
+            </div>
+          </div>
+          <div>
+            <Label htmlFor="sann">Topbanner-tekst (valgfri)</Label>
+            <Input id="sann" data-testid="settings-announcement" value={form.announcement} onChange={set("announcement")} className="mt-1.5 rounded-sm" />
+          </div>
+          <Button type="submit" data-testid="settings-save" className="rounded-sm">Gem indstillinger</Button>
+        </form>
+      )}
+
+      {tab === "Identitet" && (
+        <form onSubmit={saveSettings} className="bg-card border border-border p-6 space-y-6" data-testid="identity-form">
+          <div className="grid grid-cols-2 gap-6">
+            <div>
+              <Label>Logo</Label>
+              <div className="mt-2 border border-dashed border-border p-4 flex flex-col items-center gap-3">
+                {form.logo_url ? (
+                  <img src={mediaUrl(form.logo_url)} alt="Logo" className="h-12 object-contain" data-testid="logo-preview" />
+                ) : (
+                  <span className="text-xs text-muted-foreground">Intet logo — shopnavn vises</span>
+                )}
+                <div className="flex gap-2">
+                  <Button type="button" variant="outline" size="sm" data-testid="logo-upload-button" onClick={() => logoRef.current?.click()} className="rounded-sm">Upload logo</Button>
+                  {form.logo_url && <Button type="button" variant="ghost" size="sm" data-testid="logo-remove" onClick={() => setForm((f) => ({ ...f, logo_url: "" }))}>Fjern</Button>}
+                </div>
+                <input ref={logoRef} type="file" accept="image/*" className="hidden" data-testid="logo-upload-input" onChange={(e) => uploadImage(e.target.files?.[0], "logo_url")} />
+              </div>
+            </div>
+            <div>
+              <Label>Favicon</Label>
+              <div className="mt-2 border border-dashed border-border p-4 flex flex-col items-center gap-3">
+                {form.favicon_url ? (
+                  <img src={mediaUrl(form.favicon_url)} alt="Favicon" className="h-8 w-8 object-contain" data-testid="favicon-preview" />
+                ) : (
+                  <span className="text-xs text-muted-foreground">Intet favicon (16×16 eller 32×32 png)</span>
+                )}
+                <div className="flex gap-2">
+                  <Button type="button" variant="outline" size="sm" data-testid="favicon-upload-button" onClick={() => faviconRef.current?.click()} className="rounded-sm">Upload favicon</Button>
+                  {form.favicon_url && <Button type="button" variant="ghost" size="sm" data-testid="favicon-remove" onClick={() => setForm((f) => ({ ...f, favicon_url: "" }))}>Fjern</Button>}
+                </div>
+                <input ref={faviconRef} type="file" accept="image/*" className="hidden" data-testid="favicon-upload-input" onChange={(e) => uploadImage(e.target.files?.[0], "favicon_url")} />
+              </div>
+            </div>
+          </div>
+          <div>
+            <p className="text-sm font-medium mb-3">Globale farver</p>
+            <div className="space-y-3">
+              {COLOR_FIELDS.map((c) => (
+                <div key={c.key} className="flex items-center gap-3">
+                  <input
+                    type="color"
+                    data-testid={`${c.key}-picker`}
+                    value={form[c.key] || "#000000"}
+                    onChange={(e) => setForm((f) => ({ ...f, [c.key]: e.target.value }))}
+                    className="w-10 h-10 border border-border cursor-pointer bg-transparent"
+                  />
+                  <Input
+                    data-testid={`${c.key}-input`}
+                    value={form[c.key] || ""}
+                    onChange={(e) => setForm((f) => ({ ...f, [c.key]: e.target.value }))}
+                    className="w-28 rounded-sm font-mono text-sm"
+                  />
+                  <span className="text-sm text-muted-foreground">{c.label}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <Button type="submit" data-testid="identity-save" className="rounded-sm">Gem identitet</Button>
+        </form>
+      )}
+
+      {tab === "Integrationer" && (
+        <div className="space-y-6">
+          <div className="bg-card border border-border p-6" data-testid="gls-card">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="font-semibold">GLS Click &amp; Ship</h2>
+              {integrations?.gls_configured ? <Badge>Gemt</Badge> : <Badge variant="secondary">Ikke konfigureret</Badge>}
+            </div>
+            <p className="text-xs text-muted-foreground mb-4">Nøgler fra GLS Click &amp; Ship → nøglehåndtering. Pakkeshop-søgning virker uden nøgler; labels kræver nøgler.</p>
+            <div className="space-y-4">
+              <div>
+                <Label>Application key (X-APPID)</Label>
+                <Input data-testid="gls-app-id" value={glsForm.gls_app_id} onChange={(e) => setGlsForm((f) => ({ ...f, gls_app_id: e.target.value }))} className="mt-1.5 rounded-sm" />
+              </div>
+              <div>
+                <Label>Public key</Label>
+                <Input type="password" data-testid="gls-public-key" placeholder={integrations?.gls_configured ? "(gemt — udfyld kun ved ændring)" : ""} value={glsForm.gls_public_key} onChange={(e) => setGlsForm((f) => ({ ...f, gls_public_key: e.target.value }))} className="mt-1.5 rounded-sm" />
+              </div>
+              <div>
+                <Label>Secret key</Label>
+                <Input type="password" data-testid="gls-secret-key" placeholder={integrations?.gls_configured ? "(gemt — udfyld kun ved ændring)" : ""} value={glsForm.gls_secret_key} onChange={(e) => setGlsForm((f) => ({ ...f, gls_secret_key: e.target.value }))} className="mt-1.5 rounded-sm" />
+              </div>
+              <div className="flex items-center justify-between">
+                <Label htmlFor="glssim">Simulering (test — opretter ikke rigtige labels)</Label>
+                <Switch id="glssim" data-testid="gls-simulate" checked={glsForm.gls_simulate} onCheckedChange={(v) => setGlsForm((f) => ({ ...f, gls_simulate: v }))} />
+              </div>
+              <Button data-testid="gls-save" onClick={saveGls} className="rounded-sm">Gem GLS-nøgler</Button>
+            </div>
+          </div>
+
+          <div className="bg-card border border-border p-6" data-testid="wc-card">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="font-semibold">WooCommerce-import</h2>
+              {integrations?.wc_configured ? <Badge>Nøgler gemt</Badge> : <Badge variant="secondary">Ikke konfigureret</Badge>}
+            </div>
+            <p className="text-xs text-muted-foreground mb-4">
+              Opret en nøgle i WordPress: WooCommerce → Indstillinger → Avanceret → REST API → Tilføj nøgle (Læs-tilladelse). Importen henter kategorier, produkter inkl. billeder, kunder og ordrer.
+            </p>
+            <div className="space-y-4">
+              <div>
+                <Label>Shop-URL</Label>
+                <Input data-testid="wc-url" placeholder="https://dariusmoon.dk" value={wcForm.wc_url} onChange={(e) => setWcForm((f) => ({ ...f, wc_url: e.target.value }))} className="mt-1.5 rounded-sm" />
+              </div>
+              <div>
+                <Label>Consumer Key</Label>
+                <Input type="password" data-testid="wc-key" placeholder={integrations?.wc_configured ? "(gemt — udfyld kun ved ændring)" : "ck_…"} value={wcForm.wc_key} onChange={(e) => setWcForm((f) => ({ ...f, wc_key: e.target.value }))} className="mt-1.5 rounded-sm" />
+              </div>
+              <div>
+                <Label>Consumer Secret</Label>
+                <Input type="password" data-testid="wc-secret" placeholder={integrations?.wc_configured ? "(gemt — udfyld kun ved ændring)" : "cs_…"} value={wcForm.wc_secret} onChange={(e) => setWcForm((f) => ({ ...f, wc_secret: e.target.value }))} className="mt-1.5 rounded-sm" />
+              </div>
+              <div className="flex gap-2">
+                <Button data-testid="wc-save" onClick={saveWc} className="rounded-sm">Gem nøgler</Button>
+                <Button data-testid="wc-import-start" variant="outline" onClick={startImport} disabled={!integrations?.wc_configured || wcStatus?.status === "running"} className="rounded-sm">
+                  {wcStatus?.status === "running" ? "Importerer…" : "Start import"}
+                </Button>
+              </div>
+              {wcStatus && wcStatus.status !== "never" && (
+                <div className="border border-border p-4 text-sm" data-testid="wc-import-status">
+                  <p className="mb-1">Status: <strong>{wcStatus.status === "running" ? "Kører…" : wcStatus.status === "completed" ? "Færdig" : wcStatus.status === "failed" ? "Fejlet" : wcStatus.status}</strong></p>
+                  {wcStatus.counts && Object.keys(wcStatus.counts).length > 0 && (
+                    <p className="text-muted-foreground">
+                      Kategorier: {wcStatus.counts.categories || 0} · Produkter: {wcStatus.counts.products || 0} · Kunder: {wcStatus.counts.customers || 0} · Ordrer: {wcStatus.counts.orders || 0}
+                    </p>
+                  )}
+                  {wcStatus.error && <p className="text-destructive mt-1">{wcStatus.error}</p>}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
 
-      <form onSubmit={submit} className="bg-card border border-border p-6 space-y-5">
-        <div>
-          <Label htmlFor="sname">Shopnavn</Label>
-          <Input id="sname" data-testid="settings-shop-name" value={form.shop_name} onChange={set("shop_name")} className="mt-1.5 rounded-sm" />
-        </div>
-        <div>
-          <Label htmlFor="semail">Kontakt e-mail</Label>
-          <Input id="semail" type="email" data-testid="settings-contact-email" value={form.contact_email} onChange={set("contact_email")} className="mt-1.5 rounded-sm" />
-        </div>
-        <div className="grid grid-cols-2 gap-5">
+      {tab === "Konto" && (
+        <form onSubmit={saveAccount} className="bg-card border border-border p-6 space-y-5" data-testid="account-form">
+          <p className="text-sm text-muted-foreground">Skift din admin e-mail og/eller adgangskode. Bekræft med din nuværende adgangskode.</p>
           <div>
-            <Label htmlFor="sship">Fragtpris (DKK)</Label>
-            <Input id="sship" type="number" step="0.01" min="0" data-testid="settings-shipping-price" value={form.shipping_price} onChange={set("shipping_price")} className="mt-1.5 rounded-sm" />
+            <Label htmlFor="acur">Nuværende adgangskode</Label>
+            <Input id="acur" type="password" data-testid="account-current-password" required value={account.current_password} onChange={(e) => setAccount((f) => ({ ...f, current_password: e.target.value }))} className="mt-1.5 rounded-sm" />
           </div>
           <div>
-            <Label htmlFor="sfree">Fri fragt over (DKK)</Label>
-            <Input id="sfree" type="number" step="0.01" min="0" data-testid="settings-free-shipping" value={form.free_shipping_over} onChange={set("free_shipping_over")} className="mt-1.5 rounded-sm" />
+            <Label htmlFor="aemail">Ny e-mail (valgfri)</Label>
+            <Input id="aemail" type="email" data-testid="account-new-email" value={account.new_email} onChange={(e) => setAccount((f) => ({ ...f, new_email: e.target.value }))} className="mt-1.5 rounded-sm" />
           </div>
-        </div>
-        <div>
-          <Label htmlFor="sann">Topbanner-tekst (valgfri)</Label>
-          <Input id="sann" data-testid="settings-announcement" placeholder="Fx: Fri fragt på alle ordrer i december" value={form.announcement} onChange={set("announcement")} className="mt-1.5 rounded-sm" />
-        </div>
-        <Button type="submit" data-testid="settings-save" className="rounded-sm">Gem indstillinger</Button>
-      </form>
+          <div>
+            <Label htmlFor="apw">Ny adgangskode (valgfri, min. 8 tegn)</Label>
+            <Input id="apw" type="password" data-testid="account-new-password" value={account.new_password} onChange={(e) => setAccount((f) => ({ ...f, new_password: e.target.value }))} className="mt-1.5 rounded-sm" />
+          </div>
+          <Button type="submit" data-testid="account-save" className="rounded-sm">Opdater konto</Button>
+        </form>
+      )}
     </div>
   );
 }

@@ -1,0 +1,45 @@
+{
+  "summary": "Testet BUGFIX 1 (Bredde-trait) og BUGFIX 2 (Hero-billede via asset manager) i GrapesJS-builderen (side 'kurser'). BUGFIX 2 fungerer korrekt (hero-img har type='image', asset manager aabner, ny URL persisterer til live side). BUGFIX 1 fungerer KUN for netop indsatte blokke; paa eksisterende gemte sider bliver dm-section-typen ikke anvendt paa komponenterne efter reload, saa Bredde-traiten vises ikke, og aendring af data-width opdaterer ikke max-width.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "PageBuilder.jsx + builderBlocks.js (dm-section type)",
+        "issue": "Race condition: registerDariusBlocks() er async (afventer /api/categories), men editor.setComponents(r.data.html) koeres synkront foer den er faerdig. Foelge: naar en eksisterende gemt side genindlaeses, er dm-section-typen endnu ikke registreret naar HTML parses. Komponenterne faar derfor default type='' (ikke 'dm-section'), init() koeres aldrig, 'change:attributes:data-width'-listeneren attaches aldrig, og Bredde-traiten vises heller ikke i settings-panelet. Nye blokke der traekkes ind EFTER registrering fungerer korrekt.",
+        "selector": "window.__gjs.getWrapper().find('.dm-hero')[0].get('type') === '' paa reload (should be 'dm-section')",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "BUGFIX 1 - Bredde-trait paa eksisterende gemte sider",
+        "issue": "Efter save+reload: hero paa 'kurser' beholder 'data-width=full' men CSS-reglen beholder 'max-width:1100px;margin:auto' fra tidligere boxed-tilstand. Live side viser sektionen som centreret/1100px selv naar valget er 'full', fordi listeneren ikke koeres. Verificeret: GET /api/pages/kurser returnerer #iijfa{...max-width:1100px;margin-left:auto;margin-right:auto} mens data-width='full'.",
+        "affected_selectors": ["window.__gjs.getWrapper().find('.dm-hero')[0]", "traits panel"]
+      }
+    ],
+    "design_issues": []
+  },
+  "positive_findings": [
+    "BUGFIX 2 OK: Hero <img> parses som GrapesJS type='image' baade ved fresh add og reload; ed.AssetManager.open({types:['image']}) aabner Modal (verificeret). URL-udskiftning gemmer og vises paa live side (ny URL https://images.unsplash.com/photo-1632829882891-5047ccc421bc bekraeftet paa /side/kurser).",
+    "BUGFIX 1 OK for fresh add: Nyindsat hero via BlockManager faar type='dm-section', Bredde-trait synlig med korrekte labels ('Fuld bredde'/'Fast bredde (centreret)'), skift boxed -> max-width:1100px/margin:auto, skift full -> max-width:none/margin:0, live side reflekterer valget korrekt naar det gemmes lige efter fresh add.",
+    "Regression: Hero-tekst og knap er stadig editerbare (text components + link); Produktgrid-blokken kan stadig traekkes ind (verificeret paa BlockManager side)."
+  ],
+  "test_report_links": [],
+  "action_items": [
+    "FIX i /app/frontend/src/pages/admin/PageBuilder.jsx: registrer dm-section-typen SYNKRONT (uden at afvente categories-fetch), eller await registerDariusBlocks(editor) FOER editor.setComponents(r.data.html). Konkret forslag: flyt DomComponents.addType('dm-section', ...) ud af async-funktionen (eller kald begge dele i rigtig raekkefoelge: await registerDariusBlocks(editor); editor.setComponents(...)). Alternativ: kald editor.getWrapper().find('.dm-section').forEach(c => c.set({type:'dm-section'})) efter registrering.",
+    "OVERVEJ: DM_SECTION_CSS eksporteres men injiceres aldrig i live-siden (DynamicPage.jsx). Ikke kritisk pga. inline styles, men reglen med !important virker kun i editorens iframe (grapes canvas), ikke i shop-frontend. Overvej at tilfoeje <style>{DM_SECTION_CSS}</style> i DynamicPage."
+  ],
+  "critical_code_review_comments": [
+    "PageBuilder.jsx: registerDariusBlocks er async og resultatet bliver ikke await'et foer setComponents kaldes. Dette er kilden til race condition. Ret ved at await'e eller ved at splitte type-registrering (synkron) og block-katalog (async).",
+    "builderBlocks.js: init()-listener paa dm-section relies on GrapesJS 'change:attributes:data-width' event. Dette event fyrer korrekt ved addAttributes() naar typen er sat rigtigt. Ingen fix noedvendig i selve init(), kun i registreringsraekkefoelgen.",
+    "DM_SECTION_CSS defineres men bruges ikke nogen steder (dead code)."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "n/a (backend uaendret, ikke testet)", "frontend": "50% (BUGFIX 2 pass, BUGFIX 1 partial)"},
+  "test_credentials": "akarimabad@gmail.com / DariusMoon2026! (fra /app/memory/test_credentials.md)",
+  "seed_data_creation": "Ingen. Test-side 'kurser' (id d937a2885847) blev genbrugt.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Efter fix skal du verificere: (1) Aabn /admin/sider/<id>/rediger for en gemt side der allerede indeholder en dm-hero blok; (2) i console: window.__gjs.getWrapper().find('.dm-hero')[0].get('type') skal returnere 'dm-section' (ikke ''); (3) Bredde-trait skal vises i settings-panelet naar hero er markeret; (4) skift trait -> verificer at hero.getStyle()['max-width'] aendres; (5) gem og verificer at /api/pages/<slug>.css afspejler valget. Regression BUGFIX 2 er allerede grundigt testet.",
+  "rca of the issue": "PageBuilder.jsx kalder registerDariusBlocks(editor) (async, awaits GET /api/categories) og umiddelbart efter editor.setComponents(r.data.html) synchronously. HTML parses foer editor.DomComponents.addType('dm-section', {isComponent, model:{init, traits}}) er registreret. Derfor faar de eksisterende <section class='dm-section'> elementer default component type (''), init() koeres ikke, Bredde-traiten defineres ikke paa komponenten, og change-listeneren er ikke tilstede. Konsekvens: Trait vises ikke i settings, og skift af data-width opdaterer ikke stilen. Reproduktion: log ind som admin, aabn 'kurser' i builderen, se at hero.get('type')===''. Fix: await registerDariusBlocks foer setComponents, eller flyt dm-section addType uden for async block."
+}

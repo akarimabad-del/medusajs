@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { LockKey } from "@phosphor-icons/react";
+import { LockKey, Truck, MapPin } from "@phosphor-icons/react";
 import { api, dkk, mediaUrl, formatApiError } from "@/lib/api";
 import { useCart } from "@/store/CartContext";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { toast } from "sonner";
 
 export default function CheckoutPage() {
   const { items, subtotal, clear } = useCart();
@@ -13,6 +14,24 @@ export default function CheckoutPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [form, setForm] = useState({ name: "", email: "", phone: "", address: "", postal_code: "", city: "" });
+  const [method, setMethod] = useState("home");
+  const [zipSearch, setZipSearch] = useState("");
+  const [shops, setShops] = useState(null);
+  const [selectedShop, setSelectedShop] = useState(null);
+  const [searchingShops, setSearchingShops] = useState(false);
+
+  const findShops = async () => {
+    setSearchingShops(true);
+    try {
+      const r = await api.get("/pakkeshops", { params: { postal_code: zipSearch } });
+      setShops(r.data);
+      if (r.data.length === 0) toast.error("Ingen pakkeshops fundet i nærheden");
+    } catch (err) {
+      toast.error(formatApiError(err));
+    } finally {
+      setSearchingShops(false);
+    }
+  };
 
   useEffect(() => {
     api.get("/settings/public").then((r) => setSettings(r.data)).catch(() => {});
@@ -25,12 +44,18 @@ export default function CheckoutPage() {
 
   const submit = async (e) => {
     e.preventDefault();
+    if (method === "pakkeshop" && !selectedShop) {
+      setError("Vælg venligst en GLS Pakkeshop");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
       const r = await api.post("/checkout", {
         customer: form,
         items: items.map((i) => ({ product_id: i.product.id, quantity: i.quantity })),
+        shipping_method: method,
+        pakkeshop: method === "pakkeshop" ? selectedShop : null,
       });
       clear();
       window.location.assign(r.data.payment_url);
@@ -81,6 +106,73 @@ export default function CheckoutPage() {
               <Input id="city" data-testid="checkout-city" required value={form.city} onChange={set("city")} className="mt-1.5 rounded-sm" />
             </div>
           </div>
+
+          <p className="text-xs tracking-[0.2em] uppercase font-semibold pt-4">Levering</p>
+          <div className="grid sm:grid-cols-2 gap-4" data-testid="shipping-methods">
+            <button
+              type="button"
+              data-testid="shipping-home"
+              onClick={() => setMethod("home")}
+              className={`border p-5 text-left transition-colors ${method === "home" ? "border-primary bg-accent/50" : "border-border hover:bg-accent/30"}`}
+            >
+              <p className="font-medium text-sm flex items-center gap-2"><Truck weight="light" className="w-5 h-5" /> Hjemmelevering</p>
+              <p className="text-xs text-muted-foreground mt-1">Leveret til din adresse</p>
+            </button>
+            <button
+              type="button"
+              data-testid="shipping-pakkeshop"
+              onClick={() => setMethod("pakkeshop")}
+              className={`border p-5 text-left transition-colors ${method === "pakkeshop" ? "border-primary bg-accent/50" : "border-border hover:bg-accent/30"}`}
+            >
+              <p className="font-medium text-sm flex items-center gap-2"><MapPin weight="light" className="w-5 h-5" /> GLS Pakkeshop</p>
+              <p className="text-xs text-muted-foreground mt-1">Afhent i en pakkeshop nær dig</p>
+            </button>
+          </div>
+
+          {method === "pakkeshop" && (
+            <div className="space-y-4" data-testid="pakkeshop-picker">
+              <div className="flex gap-2">
+                <Input
+                  data-testid="pakkeshop-zip"
+                  placeholder="Postnummer, fx 2100"
+                  inputMode="numeric"
+                  maxLength={4}
+                  value={zipSearch}
+                  onChange={(e) => setZipSearch(e.target.value)}
+                  className="rounded-sm max-w-[200px]"
+                />
+                <button
+                  type="button"
+                  data-testid="pakkeshop-search"
+                  onClick={findShops}
+                  disabled={searchingShops || zipSearch.length !== 4}
+                  className="px-5 py-2 text-sm border border-border hover:bg-accent transition-colors disabled:opacity-50"
+                >
+                  {searchingShops ? "Søger…" : "Find pakkeshops"}
+                </button>
+              </div>
+              {shops && shops.length > 0 && (
+                <div className="space-y-2 max-h-72 overflow-y-auto">
+                  {shops.map((s) => (
+                    <button
+                      type="button"
+                      key={s.number}
+                      data-testid={`shop-option-${s.number}`}
+                      onClick={() => setSelectedShop(s)}
+                      className={`w-full border p-4 text-left text-sm transition-colors ${selectedShop?.number === s.number ? "border-primary bg-accent/50" : "border-border hover:bg-accent/30"}`}
+                    >
+                      <p className="font-medium">{s.name}</p>
+                      <p className="text-muted-foreground text-xs mt-0.5">{s.street}, {s.zip_code} {s.city}</p>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {selectedShop && (
+                <p className="text-sm" data-testid="selected-pakkeshop">Valgt: <strong>{selectedShop.name}</strong>, {selectedShop.street}, {selectedShop.zip_code} {selectedShop.city}</p>
+              )}
+            </div>
+          )}
+
           {error && (
             <div data-testid="checkout-error" className="border border-destructive/30 bg-destructive/5 text-destructive text-sm p-4">
               {error}

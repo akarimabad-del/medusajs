@@ -36,6 +36,20 @@
 - Fix: innerHTML sættes manuelt i effect frem for dangerouslySetInnerHTML, da portals ellers ikke mountede
 - Verificeret e2e: blok trukket ind, kategori "Vaser" valgt, gemt, live-siden viser kun Vaser-produkter
 
+### Opdatering 14-08-2026 (senere): Bredde-trait + redigerbart hero-billede
+- Alle dm-sektionsblokke har "Bredde"-trait (Fuld bredde / Fast bredde 1100px) via model-listener (styles gemmes i sidens CSS)
+- Hero-billede er nu et rigtigt <img> (redigerbart via dobbeltklik → asset manager)
+- Race condition fix: registerDariusBlocks await'es før editor.setComponents (ellers virkede traits ikke på gemte sider)
+
+### Opdatering 14-08-2026: Stor featurepakke (identitet, menuer, kunder, integrationer, import)
+- **Identitet**: logo + favicon upload, 5 globale farver (primær/baggrund/tekst/header/footer) — Indstillinger → Identitet. Farver injiceres som CSS-variabler i storefront
+- **Menuer**: flere menuer med placering (header/footer/mobil), underpunkter = megamenu-dropdown i header, mobilmenu med hamburger. Seedet "Hovedmenu" + "Footer-menu"
+- **Kunder**: kundeliste (auto-oprettelse ved checkout + import), statistik (ordrer, total købt), detalje-dialog
+- **Konto**: admin kan skifte e-mail + adgangskode (Indstillinger → Konto)
+- **GLS**: pakkeshop-vælger i checkout (GetParcelShopsInZipcode SOAP, offentlig — ingen nøgler), Click & Ship label-oprettelse i ordredetalje (kræver nøgler: Indstillinger → Integrationer, simulerings-toggle)
+- **WooCommerce-import**: Indstillinger → Integrationer → indtast shop-URL + consumer key/secret → Start import (baggrundstask: kategorier → produkter m/ billeder til media-store → kunder → ordrer, idempotent via wc_id, status-polling i UI)
+- Integrations-nøgler gemmes i db.integrations (aldrig eksponeret offentligt; kun konfigurations-flags returneres)
+
 ## Mangler / næste skridt
 - **P0:** Bruger skal tilføje QUICKPAY_API_KEY + QUICKPAY_PRIVATE_KEY i /app/backend/.env (QuickPay Manager → Settings → Integration) + genstart backend — ellers virker betaling ikke
 - **P1:** E-mail-notifikation ved ny ordre/kontaktbesked (fx Resend)

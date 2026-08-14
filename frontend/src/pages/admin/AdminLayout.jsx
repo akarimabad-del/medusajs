@@ -1,7 +1,7 @@
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useEffect } from "react";
 import {
-  SquaresFour, Package, ShoppingCart, Envelope, FileText, GearSix, SignOut, Moon, Storefront,
+  SquaresFour, Package, ShoppingCart, Envelope, FileText, GearSix, SignOut, Moon, Storefront, List, Users,
 } from "@phosphor-icons/react";
 import { useAuth } from "@/store/AuthContext";
 
@@ -9,8 +9,10 @@ const NAV = [
   { to: "/admin", end: true, label: "Dashboard", icon: SquaresFour, testid: "admin-nav-dashboard" },
   { to: "/admin/produkter", label: "Produkter", icon: Package, testid: "admin-nav-products" },
   { to: "/admin/ordrer", label: "Ordrer", icon: ShoppingCart, testid: "admin-nav-orders" },
+  { to: "/admin/kunder", label: "Kunder", icon: Users, testid: "admin-nav-customers" },
   { to: "/admin/beskeder", label: "Beskeder", icon: Envelope, testid: "admin-nav-messages" },
   { to: "/admin/sider", label: "Sider", icon: FileText, testid: "admin-nav-pages" },
+  { to: "/admin/menuer", label: "Menuer", icon: List, testid: "admin-nav-menus" },
   { to: "/admin/indstillinger", label: "Indstillinger", icon: GearSix, testid: "admin-nav-settings" },
 ];
 
