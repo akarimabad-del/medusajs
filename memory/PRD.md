@@ -50,6 +50,12 @@
 - **WooCommerce-import**: Indstillinger → Integrationer → indtast shop-URL + consumer key/secret → Start import (baggrundstask: kategorier → produkter m/ billeder til media-store → kunder → ordrer, idempotent via wc_id, status-polling i UI)
 - Integrations-nøgler gemmes i db.integrations (aldrig eksponeret offentligt; kun konfigurations-flags returneres)
 
+### Opdatering 14-08-2026: Rabatkoder, kontaktoplysninger, brugerkartotek
+- **Rabatkoder**: admin CRUD (/admin/rabatkoder) — procent eller fast beløb, min. køb, maks. anvendelser, aktiv/inaktiv. Checkout har rabatkode-felt med live validering (POST /api/discounts/validate); rabat genberegnes server-side ved checkout, fragtgrænse regnes på rabatteret subtotal
+- **Kontaktoplysninger**: Identitet-fanen udvidet med telefon, adresse, postnr, by, CVR — vises i footer + kontaktside
+- **Brugerkartotek**: /admin/brugere — flere admin-brugere (opret/rediger/slet, kan ikke slette sig selv eller sidste bruger); adgangskode min. 8 tegn
+- Demo-rabatkode SOMMER20 (20%, min. 100 kr.) oprettet under verificering
+
 ## Mangler / næste skridt
 - **P0:** Bruger skal tilføje QUICKPAY_API_KEY + QUICKPAY_PRIVATE_KEY i /app/backend/.env (QuickPay Manager → Settings → Integration) + genstart backend — ellers virker betaling ikke
 - **P1:** E-mail-notifikation ved ny ordre/kontaktbesked (fx Resend)

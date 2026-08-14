@@ -258,6 +258,11 @@ DEFAULT_SETTINGS = {
     "color_text": "#1C1917",
     "color_header": "#FFFFFF",
     "color_footer": "#FFFFFF",
+    "contact_phone": "",
+    "contact_address": "",
+    "contact_postal_code": "",
+    "contact_city": "",
+    "contact_cvr": "",
 }
 
 
@@ -274,11 +279,16 @@ class SettingsIn(BaseModel):
     color_text: str = "#1C1917"
     color_header: str = "#FFFFFF"
     color_footer: str = "#FFFFFF"
+    contact_phone: str = ""
+    contact_address: str = ""
+    contact_postal_code: str = ""
+    contact_city: str = ""
+    contact_cvr: str = ""
 
 
 async def get_settings():
     s = await db.settings.find_one({"id": "settings"}, {"_id": 0})
-    return s or DEFAULT_SETTINGS
+    return {**DEFAULT_SETTINGS, **s} if s else dict(DEFAULT_SETTINGS)
 
 
 @api.get("/settings/public")
@@ -297,6 +307,11 @@ async def public_settings():
         "color_text": s.get("color_text", "#1C1917"),
         "color_header": s.get("color_header", "#FFFFFF"),
         "color_footer": s.get("color_footer", "#FFFFFF"),
+        "contact_phone": s.get("contact_phone", ""),
+        "contact_address": s.get("contact_address", ""),
+        "contact_postal_code": s.get("contact_postal_code", ""),
+        "contact_city": s.get("contact_city", ""),
+        "contact_cvr": s.get("contact_cvr", ""),
         "quickpay_enabled": bool(QP_API_KEY),
     }
 
@@ -362,6 +377,7 @@ class CheckoutIn(BaseModel):
     items: List[CartItem] = Field(min_length=1)
     shipping_method: str = "home"
     pakkeshop: Optional[dict] = None
+    discount_code: Optional[str] = None
 
 
 async def qp_request(method: str, path: str, body=None):
@@ -395,10 +411,17 @@ async def create_checkout(payload: CheckoutIn):
         subtotal += price * item.quantity
         items.append({"product_id": p["id"], "name": p["name"], "price": price, "quantity": item.quantity})
 
+    discount_code = ""
+    discount = 0.0
+    if payload.discount_code:
+        dc = await get_valid_discount(payload.discount_code, subtotal)
+        discount_code = dc["code"]
+        discount = calc_discount(dc, subtotal)
+
     settings = await get_settings()
     free_over = settings.get("free_shipping_over", 499.0)
-    shipping = 0.0 if subtotal >= free_over else settings.get("shipping_price", 49.0)
-    total = subtotal + shipping
+    shipping = 0.0 if (subtotal - discount) >= free_over else settings.get("shipping_price", 49.0)
+    total = subtotal - discount + shipping
 
     count = await db.orders.count_documents({})
     order_number = f"DM-{1001 + count}"
@@ -408,6 +431,8 @@ async def create_checkout(payload: CheckoutIn):
         "customer": payload.customer.model_dump(),
         "items": items,
         "subtotal": round(subtotal, 2),
+        "discount_code": discount_code,
+        "discount": round(discount, 2),
         "shipping": round(shipping, 2),
         "total": round(total, 2),
         "currency": "DKK",
@@ -463,6 +488,8 @@ async def order_status(order_id: str):
             payment = await qp_request("GET", f"/payments/{order['quickpay_id']}")
             if payment.get("accepted") is True:
                 await db.orders.update_one({"id": order_id}, {"$set": {"status": "paid"}})
+                if order.get("discount_code"):
+                    await db.discount_codes.update_one({"code": order["discount_code"]}, {"$inc": {"used_count": 1}})
                 order["status"] = "paid"
         except HTTPException:
             pass
@@ -489,6 +516,8 @@ async def quickpay_callback(request: Request):
         if order["status"] != "paid":
             for item in order["items"]:
                 await db.products.update_one({"id": item["product_id"]}, {"$inc": {"stock": -item["quantity"]}})
+            if order.get("discount_code"):
+                await db.discount_codes.update_one({"code": order["discount_code"]}, {"$inc": {"used_count": 1}})
         await db.orders.update_one({"order_number": order_number}, {"$set": {"status": "paid"}})
     else:
         await db.orders.update_one({"order_number": order_number}, {"$set": {"status": "payment_failed"}})
@@ -551,6 +580,147 @@ async def admin_mark_read(mid: str, admin=Depends(get_admin)):
 @api.delete("/admin/messages/{mid}")
 async def admin_delete_message(mid: str, admin=Depends(get_admin)):
     await db.messages.delete_one({"id": mid})
+    return {"ok": True}
+
+
+# ---------- Rabatkoder ----------
+
+class DiscountIn(BaseModel):
+    code: str
+    type: str = "percent"
+    value: float = 0
+    min_order: float = 0
+    usage_limit: Optional[int] = None
+    active: bool = True
+
+
+def discount_out(d):
+    d.pop("_id", None)
+    return d
+
+
+@api.get("/admin/discounts")
+async def admin_list_discounts(admin=Depends(get_admin)):
+    return await db.discount_codes.find({}, {"_id": 0}).sort("created_at", -1).to_list(500)
+
+
+@api.post("/admin/discounts")
+async def admin_create_discount(payload: DiscountIn, admin=Depends(get_admin)):
+    if payload.type not in ("percent", "fixed"):
+        raise HTTPException(400, "Type skal være 'percent' eller 'fixed'")
+    code = payload.code.strip().upper()
+    if not code:
+        raise HTTPException(400, "Kode mangler")
+    if await db.discount_codes.find_one({"code": code}):
+        raise HTTPException(400, "Rabatkoden findes allerede")
+    doc = payload.model_dump()
+    doc.update({"id": new_id(), "code": code, "used_count": 0, "created_at": now_iso()})
+    await db.discount_codes.insert_one(doc)
+    return discount_out(doc)
+
+
+@api.put("/admin/discounts/{did}")
+async def admin_update_discount(did: str, payload: DiscountIn, admin=Depends(get_admin)):
+    doc = payload.model_dump()
+    doc["code"] = doc["code"].strip().upper()
+    result = await db.discount_codes.update_one({"id": did}, {"$set": doc})
+    if result.matched_count == 0:
+        raise HTTPException(404, "Rabatkode ikke fundet")
+    return await db.discount_codes.find_one({"id": did}, {"_id": 0})
+
+
+@api.delete("/admin/discounts/{did}")
+async def admin_delete_discount(did: str, admin=Depends(get_admin)):
+    await db.discount_codes.delete_one({"id": did})
+    return {"ok": True}
+
+
+def calc_discount(dc, subtotal):
+    if dc["type"] == "percent":
+        return round(subtotal * dc["value"] / 100, 2)
+    return round(min(dc["value"], subtotal), 2)
+
+
+async def get_valid_discount(code, subtotal):
+    dc = await db.discount_codes.find_one({"code": code.strip().upper()})
+    if not dc or not dc.get("active"):
+        raise HTTPException(400, "Rabatkoden er ikke gyldig")
+    if dc.get("usage_limit") and dc.get("used_count", 0) >= dc["usage_limit"]:
+        raise HTTPException(400, "Rabatkoden er opbrugt")
+    if subtotal < dc.get("min_order", 0):
+        raise HTTPException(400, f"Rabatkoden kræver et min. køb på {dc['min_order']:g} kr.")
+    return dc
+
+
+class DiscountValidateIn(BaseModel):
+    code: str
+    subtotal: float
+
+
+@api.post("/discounts/validate")
+async def validate_discount(payload: DiscountValidateIn):
+    dc = await get_valid_discount(payload.code, payload.subtotal)
+    return {"code": dc["code"], "type": dc["type"], "value": dc["value"], "discount": calc_discount(dc, payload.subtotal)}
+
+
+# ---------- Brugerkartotek (admin-brugere) ----------
+
+class AdminUserIn(BaseModel):
+    name: str
+    email: str
+    password: Optional[str] = None
+
+
+@api.get("/admin/users")
+async def admin_list_users(admin=Depends(get_admin)):
+    return await db.users.find({}, {"_id": 0, "password_hash": 0}).to_list(100)
+
+
+@api.post("/admin/users")
+async def admin_create_user(payload: AdminUserIn, admin=Depends(get_admin)):
+    email = payload.email.lower().strip()
+    if not email or not payload.name.strip():
+        raise HTTPException(400, "Navn og e-mail er påkrævet")
+    if await db.users.find_one({"email": email}):
+        raise HTTPException(400, "E-mailen er allerede i brug")
+    if not payload.password or len(payload.password) < 8:
+        raise HTTPException(400, "Adgangskoden skal være mindst 8 tegn")
+    doc = {
+        "id": new_id(),
+        "name": payload.name.strip(),
+        "email": email,
+        "role": "admin",
+        "password_hash": hash_password(payload.password),
+        "created_at": now_iso(),
+    }
+    await db.users.insert_one(doc)
+    return {"id": doc["id"], "name": doc["name"], "email": doc["email"], "created_at": doc["created_at"]}
+
+
+@api.put("/admin/users/{uid}")
+async def admin_update_user(uid: str, payload: AdminUserIn, admin=Depends(get_admin)):
+    user = await db.users.find_one({"id": uid})
+    if not user:
+        raise HTTPException(404, "Bruger ikke fundet")
+    email = payload.email.lower().strip()
+    if await db.users.find_one({"email": email, "id": {"$ne": uid}}):
+        raise HTTPException(400, "E-mailen er allerede i brug")
+    updates = {"name": payload.name.strip(), "email": email}
+    if payload.password:
+        if len(payload.password) < 8:
+            raise HTTPException(400, "Adgangskoden skal være mindst 8 tegn")
+        updates["password_hash"] = hash_password(payload.password)
+    await db.users.update_one({"id": uid}, {"$set": updates})
+    return {"id": uid, "name": payload.name.strip(), "email": email}
+
+
+@api.delete("/admin/users/{uid}")
+async def admin_delete_user(uid: str, admin=Depends(get_admin)):
+    if uid == admin["id"]:
+        raise HTTPException(400, "Du kan ikke slette din egen konto")
+    if await db.users.count_documents({}) <= 1:
+        raise HTTPException(400, "Der skal være mindst én admin-bruger")
+    await db.users.delete_one({"id": uid})
     return {"ok": True}
 
 

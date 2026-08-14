@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { PaperPlaneTilt } from "@phosphor-icons/react";
 import { api, formatApiError } from "@/lib/api";
@@ -10,6 +10,11 @@ import { toast } from "sonner";
 export default function ContactPage() {
   const [form, setForm] = useState({ name: "", email: "", message: "" });
   const [busy, setBusy] = useState(false);
+  const [settings, setSettings] = useState(null);
+
+  useEffect(() => {
+    api.get("/settings/public").then((r) => setSettings(r.data)).catch(() => {});
+  }, []);
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -36,6 +41,28 @@ export default function ContactPage() {
           <p className="text-muted-foreground leading-relaxed max-w-md">
             Har du spørgsmål til et produkt, en ordre eller noget helt andet? Skriv til os via formularen, så svarer vi hurtigst muligt.
           </p>
+          {settings && (settings.contact_phone || settings.contact_address) && (
+            <div className="mt-10 space-y-4 max-w-md" data-testid="contact-info-block">
+              {settings.contact_phone && (
+                <div>
+                  <p className="text-xs tracking-[0.2em] uppercase font-semibold mb-1">Telefon</p>
+                  <p className="text-muted-foreground">{settings.contact_phone}</p>
+                </div>
+              )}
+              {settings.contact_address && (
+                <div>
+                  <p className="text-xs tracking-[0.2em] uppercase font-semibold mb-1">Adresse</p>
+                  <p className="text-muted-foreground">{settings.contact_address}{settings.contact_postal_code ? `, ${settings.contact_postal_code}` : ""} {settings.contact_city}</p>
+                </div>
+              )}
+              {settings.contact_cvr && (
+                <div>
+                  <p className="text-xs tracking-[0.2em] uppercase font-semibold mb-1">CVR</p>
+                  <p className="text-muted-foreground">{settings.contact_cvr}</p>
+                </div>
+              )}
+            </div>
+          )}
         </motion.div>
         <motion.form
           initial={{ opacity: 0, y: 20 }}

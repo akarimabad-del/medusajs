@@ -24,6 +24,8 @@ import PageBuilder from "@/pages/admin/PageBuilder";
 import SettingsPage from "@/pages/admin/SettingsPage";
 import Menus from "@/pages/admin/Menus";
 import Customers from "@/pages/admin/Customers";
+import Discounts from "@/pages/admin/Discounts";
+import Users from "@/pages/admin/Users";
 
 function App() {
   return (
@@ -55,6 +57,8 @@ function App() {
                 <Route path="indstillinger" element={<SettingsPage />} />
                 <Route path="menuer" element={<Menus />} />
                 <Route path="kunder" element={<Customers />} />
+                <Route path="rabatkoder" element={<Discounts />} />
+                <Route path="brugere" element={<Users />} />
               </Route>
             </Routes>
           </BrowserRouter>

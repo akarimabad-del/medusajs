@@ -1,0 +1,48 @@
+{
+  "summary": "Testet den nye featurepakke (rabatkoder, brugerkartotek, kontaktoplysninger, identitet-farver). Backend: 17/17 nye tests består (1 skippet: fuld /checkout kræver QuickPay-nøgler som bevidst mangler — dækket via UI-test i stedet). Frontend: admin Rabatkoder CRUD (opret/rediger/slet TEST10), Brugerkartotek CRUD (opret/login/rediger/slet, verificeret at slet-knap er skjult for egen konto + (dig)-badge vises), Identitet-tab (alle 5 farve-pickere viser korrekte standardfarver #292524/#FAFAF9/#1C1917/#FFFFFF/#FFFFFF), Kontaktoplysninger persisteres og vises både i footer (data-testid footer-phone/address/cvr) og på /kontakt (TELEFON/ADRESSE/CVR-blokke). Checkout-flow: SOMMER20 (699 kr → -139,80 kr rabat → total 559,20 kr), Fjern-knap fungerer, ugyldig kode giver 'Rabatkoden er ikke gyldig' toast, lowercase 'sommer20' accepteret. Regression: 6 storefront + 9 admin ruter returnerer alle 200.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/admin/settings (get_settings)", "issue": "server.py:289-291 gør `return s or DEFAULT_SETTINGS` — der er INGEN merge af DEFAULT_SETTINGS ind i eksisterende settings-dokument, i modsætning til hvad review_request påstår ('backend merger nu DEFAULT_SETTINGS ind i gemte settings'). Det virker i dag KUN fordi et Pydantic SettingsIn.model_dump() ved næste PUT udfylder manglende felter med defaults. Hvis en ældre DB-instans loades uden efterfølgende Gem, vil color_primary/color_background/... være undefined på frontend → color pickers falder tilbage til '#000000' (sort). Robust fix: `return {**DEFAULT_SETTINGS, **(s or {})}` i get_settings()."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "positive_findings": [
+    "Rabatkoder admin: fuld CRUD med data-testid (new-discount-button, discount-code-input, discount-value-input, discount-save, discount-row-<CODE>, edit-discount-<CODE>, delete-discount-<CODE>) — testet i UI + API",
+    "Rabatkode validering server-side: aktiv/inaktiv, usage_limit, min_order, fixed>subtotal, case-insensitive, whitespace-trim — alle grænser testet",
+    "Brugerkartotek: kan ikke slette sin egen konto (delete-user-<id> render'es slet ikke for me?.id), 'dig'-badge vist, kan ikke slette sidste bruger (backend-check via count_documents), duplicate email + kort adgangskode afvises",
+    "Kontaktoplysninger: alle 5 felter (telefon/CVR/adresse/postnr/by) persisteres og eksponeres via /api/settings/public, vises korrekt i footer (footer-phone/address/cvr testids) og på /kontakt (TELEFON/ADRESSE/CVR-blokke rendes conditionally)",
+    "Identitet farver: alle 5 color pickere loader korrekt fra DB med #292524/#FAFAF9/#1C1917/#FFFFFF/#FFFFFF (både input-felt og <input type=color> matcher)",
+    "Checkout server-side genberegning: 699 kr × 20% = 139,80 kr rabat verificeret i UI; ugyldig kode giver pæn toast; Fjern-knap rydder appliedDiscount",
+    "Regression: /, /shop, /kurv, /checkout, /kontakt, /side/om-os + /admin/{dashboard,produkter,ordrer,kunder,menuer,sider,rabatkoder,brugere,indstillinger} — alle 200"
+  ],
+  "test_report_links": [
+    "/app/backend/tests/test_discounts_users.py",
+    "/app/test_reports/pytest/discounts_users.xml",
+    "/app/backend/tests/test_new_features.py",
+    "/app/backend/tests/test_webshop.py"
+  ],
+  "action_items": [
+    "(minor, robusthed) Ret server.py:289-291 get_settings() til `return {**DEFAULT_SETTINGS, **(s or {})}` så nye default-nøgler (color/contact) automatisk fyldes ind for eksisterende DB-dokumenter uden at kræve et Gem-klik. Aktuel implementering er skrøbelig — virker i dag fordi PUT SettingsIn har defaults, men fejler hvis en frontend loader admin/indstillinger første gang efter et versionshop uden Gem imellem."
+  ],
+  "critical_code_review_comments": [
+    "server.py:289-291: get_settings() merger IKKE DEFAULT_SETTINGS ind i eksisterende dokument. Review_request påstår modsat. Skrøbelig i produktion når man tilføjer nye felter.",
+    "server.py:414-420 checkout discount-flow: `db.discount_codes.update_one($inc used_count)` bumpes FØR QuickPay-payment initieres — hvis brugeren dropper ud ved betaling er koden 'brugt' selvom ordren aldrig blev betalt. Bør inc'es efter payment success eller decrementeres ved payment failure/abandonment.",
+    "server.py:665-694 admin_create_user: bruger `str` for e-mail (ikke EmailStr). Ingen server-side e-mail-format-validering. Konsistens med resten (samme problem findes i AdminAccountIn).",
+    "Discounts.jsx bruger `window.confirm` og Users.jsx bruger også `window.confirm` — inkonsistent med resten af appen som burde bruge shadcn AlertDialog for design-konsistens. Ikke kritisk."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_discounts_users.py (NY - 18 test cases for rabatkoder + brugere + settings defaults + contact info)"
+  ],
+  "success_rate": {"backend": "100% (17/17 kørte, 1 skipped pga. bevidst manglende QuickPay)", "frontend": "100% (alle testede flows fungerer)"},
+  "test_credentials": "akarimabad@gmail.com / DariusMoon2026! (uændret)",
+  "seed_data_creation": "Ingen persistente testdata efterladt. Kontaktoplysninger blev midlertidigt sat under UI-test (+45 12 34 56 78 / Månevej 42 / 2100 København Ø / CVR 44556677) og efterfølgende ryddet til tom igen via curl-restore. SOMMER20 rabatkode urørt. Ingen test-brugere tilbage. Ingen test-rabatkoder tilbage.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Backend har nu 3 test-filer i /app/backend/tests/: test_webshop.py, test_new_features.py, test_discounts_users.py — ca. 47 tests i alt. Kør fuld suite: `pytest /app/backend/tests/ -v -o addopts=''`. Bemærk at test_new_features.py::test_integrations_save_and_flags stadig efterlader TEST_APPID/ck_test-værdier i integrations-collection (kendt fra iteration_3). QuickPay ikke konfigureret — /api/checkout returnerer 400 med 'QuickPay er ikke konfigureret'; discount-logik i checkout er derfor kun UI-verificeret. Sub-bug fundet: get_settings() merger ikke DEFAULT_SETTINGS ind i eksisterende doc (linje 289-291), er dog kun latent problem.",
+  "rca of the issue": "Ingen brugerpåvirkende bugs. Latent robusthedsissue i get_settings() beskrevet ovenfor: symptom = color pickere ville vise sort på et fresh 'ældre' DB-dokument, mitigering = merge DEFAULT_SETTINGS på læs."
+}

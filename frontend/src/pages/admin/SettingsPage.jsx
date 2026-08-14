@@ -229,6 +229,32 @@ export default function SettingsPage() {
               ))}
             </div>
           </div>
+          <div>
+            <p className="text-sm font-medium mb-3">Kontaktoplysninger</p>
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label>Telefon</Label>
+                <Input data-testid="contact-phone-input" value={form.contact_phone || ""} onChange={set("contact_phone")} className="mt-1.5 rounded-sm" />
+              </div>
+              <div>
+                <Label>CVR-nummer</Label>
+                <Input data-testid="contact-cvr-input" value={form.contact_cvr || ""} onChange={set("contact_cvr")} className="mt-1.5 rounded-sm" />
+              </div>
+              <div className="col-span-2">
+                <Label>Adresse</Label>
+                <Input data-testid="contact-address-input" value={form.contact_address || ""} onChange={set("contact_address")} className="mt-1.5 rounded-sm" />
+              </div>
+              <div>
+                <Label>Postnummer</Label>
+                <Input data-testid="contact-postal-input" value={form.contact_postal_code || ""} onChange={set("contact_postal_code")} className="mt-1.5 rounded-sm" />
+              </div>
+              <div>
+                <Label>By</Label>
+                <Input data-testid="contact-city-input" value={form.contact_city || ""} onChange={set("contact_city")} className="mt-1.5 rounded-sm" />
+              </div>
+            </div>
+            <p className="text-xs text-muted-foreground mt-2">Vises i footeren og på kontaktsiden.</p>
+          </div>
           <Button type="submit" data-testid="identity-save" className="rounded-sm">Gem identitet</Button>
         </form>
       )}

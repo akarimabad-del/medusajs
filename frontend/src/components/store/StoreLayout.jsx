@@ -173,7 +173,14 @@ export default function StoreLayout() {
           ))}
           <div>
             <p className="text-xs tracking-[0.2em] uppercase font-semibold mb-3">Kontakt</p>
-            <p className="text-muted-foreground">{settings?.contact_email}</p>
+            <div className="text-muted-foreground space-y-1">
+              <p>{settings?.contact_email}</p>
+              {settings?.contact_phone && <p data-testid="footer-phone">{settings.contact_phone}</p>}
+              {settings?.contact_address && (
+                <p data-testid="footer-address">{settings.contact_address}{settings.contact_postal_code ? `, ${settings.contact_postal_code}` : ""} {settings.contact_city}</p>
+              )}
+              {settings?.contact_cvr && <p data-testid="footer-cvr">CVR: {settings.contact_cvr}</p>}
+            </div>
           </div>
         </div>
         <div className="border-t border-border py-4 text-center text-xs text-muted-foreground">

@@ -19,6 +19,22 @@ export default function CheckoutPage() {
   const [shops, setShops] = useState(null);
   const [selectedShop, setSelectedShop] = useState(null);
   const [searchingShops, setSearchingShops] = useState(false);
+  const [discountInput, setDiscountInput] = useState("");
+  const [appliedDiscount, setAppliedDiscount] = useState(null);
+  const [applyingDiscount, setApplyingDiscount] = useState(false);
+
+  const applyDiscount = async () => {
+    setApplyingDiscount(true);
+    try {
+      const r = await api.post("/discounts/validate", { code: discountInput.trim(), subtotal });
+      setAppliedDiscount(r.data);
+      toast.success(`Rabatkode ${r.data.code} anvendt`);
+    } catch (err) {
+      toast.error(formatApiError(err));
+    } finally {
+      setApplyingDiscount(false);
+    }
+  };
 
   const findShops = async () => {
     setSearchingShops(true);
@@ -37,8 +53,10 @@ export default function CheckoutPage() {
     api.get("/settings/public").then((r) => setSettings(r.data)).catch(() => {});
   }, []);
 
-  const shipping = settings ? (subtotal >= settings.free_shipping_over ? 0 : settings.shipping_price) : null;
-  const total = shipping === null ? subtotal : subtotal + shipping;
+  const discountAmount = appliedDiscount?.discount || 0;
+  const discountedSubtotal = Math.max(0, subtotal - discountAmount);
+  const shipping = settings ? (discountedSubtotal >= settings.free_shipping_over ? 0 : settings.shipping_price) : null;
+  const total = shipping === null ? discountedSubtotal : discountedSubtotal + shipping;
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -56,6 +74,7 @@ export default function CheckoutPage() {
         items: items.map((i) => ({ product_id: i.product.id, quantity: i.quantity })),
         shipping_method: method,
         pakkeshop: method === "pakkeshop" ? selectedShop : null,
+        discount_code: appliedDiscount?.code || undefined,
       });
       clear();
       window.location.assign(r.data.payment_url);
@@ -195,8 +214,25 @@ export default function CheckoutPage() {
                 </div>
               ))}
             </div>
+            <div className="mb-6">
+              <Label htmlFor="discount">Rabatkode</Label>
+              <div className="flex gap-2 mt-1.5">
+                <Input id="discount" data-testid="discount-input" placeholder="Fx SOMMER20" value={discountInput} onChange={(e) => setDiscountInput(e.target.value)} disabled={!!appliedDiscount} className="rounded-sm" />
+                {appliedDiscount ? (
+                  <button type="button" data-testid="discount-remove" onClick={() => { setAppliedDiscount(null); setDiscountInput(""); }} className="px-4 py-2 text-sm border border-border hover:bg-accent transition-colors">Fjern</button>
+                ) : (
+                  <button type="button" data-testid="discount-apply" onClick={applyDiscount} disabled={!discountInput.trim() || applyingDiscount} className="px-4 py-2 text-sm border border-border hover:bg-accent transition-colors disabled:opacity-50">
+                    {applyingDiscount ? "…" : "Anvend"}
+                  </button>
+                )}
+              </div>
+              {appliedDiscount && <p className="text-xs text-green-700 mt-2" data-testid="discount-applied">Rabatkode {appliedDiscount.code} anvendt</p>}
+            </div>
             <div className="border-t border-border pt-4 space-y-2 text-sm">
               <div className="flex justify-between"><span className="text-muted-foreground">Subtotal</span><span>{dkk(subtotal)}</span></div>
+              {appliedDiscount && (
+                <div className="flex justify-between text-green-700"><span>Rabat ({appliedDiscount.code})</span><span data-testid="discount-amount">-{dkk(discountAmount)}</span></div>
+              )}
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Fragt</span>
                 <span data-testid="checkout-shipping">{shipping === null ? "…" : shipping === 0 ? "Gratis" : dkk(shipping)}</span>
