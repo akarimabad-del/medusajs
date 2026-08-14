@@ -56,6 +56,11 @@
 - **Brugerkartotek**: /admin/brugere — flere admin-brugere (opret/rediger/slet, kan ikke slette sig selv eller sidste bruger); adgangskode min. 8 tegn
 - Demo-rabatkode SOMMER20 (20%, min. 100 kr.) oprettet under verificering
 
+### Opdatering 14-08-2026: Færdigdesignede sideskabeloner
+- **Skabelon-galleri** i Admin → Sider → "Ny side fra skabelon" (/app/frontend/src/pages/admin/pageTemplates.js): 6 færdige designs — Landingsside, Om os, Kontaktside, FAQ, Lookbook/Galleri, Kampagne/Tilbud
+- Skabeloner indeholder live produktgrids (data-product-grid) og dm-section klasser, så de både virker med det samme OG kan finjusteres i GrapesJS-builderen bagefter
+- Verificeret e2e: skabelon valgt → side "Inspiration" oprettet → live-side viser hero + produktgrid med 4 produkter
+
 ## Mangler / næste skridt
 - **P0:** Bruger skal tilføje QUICKPAY_API_KEY + QUICKPAY_PRIVATE_KEY i /app/backend/.env (QuickPay Manager → Settings → Integration) + genstart backend — ellers virker betaling ikke
 - **P1:** E-mail-notifikation ved ny ordre/kontaktbesked (fx Resend)

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Plus, Trash, PaintBrush, Eye } from "@phosphor-icons/react";
+import { Plus, Trash, PaintBrush, Eye, Layout } from "@phosphor-icons/react";
 import { api } from "@/lib/api";
+import { PAGE_TEMPLATES } from "@/pages/admin/pageTemplates";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,6 +17,9 @@ export default function Pages() {
   const [pages, setPages] = useState(null);
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
+  const [templateDialog, setTemplateDialog] = useState(false);
+  const [templateId, setTemplateId] = useState(null);
+  const [templateTitle, setTemplateTitle] = useState("");
   const navigate = useNavigate();
 
   const load = () => api.get("/admin/pages").then((r) => setPages(r.data)).catch(() => setPages([]));
@@ -29,6 +33,18 @@ export default function Pages() {
     toast.success("Side oprettet");
     setOpen(false);
     navigate(`/admin/sider/${r.data.id}/rediger`);
+  };
+
+  const createFromTemplate = async (e) => {
+    e.preventDefault();
+    const tpl = PAGE_TEMPLATES.find((t) => t.id === templateId);
+    if (!tpl || !templateTitle.trim()) return;
+    await api.post("/admin/pages", { title: templateTitle.trim(), html: tpl.html });
+    toast.success(`Siden "${templateTitle.trim()}" er oprettet fra skabelonen "${tpl.name}"`);
+    setTemplateDialog(false);
+    setTemplateId(null);
+    setTemplateTitle("");
+    load();
   };
 
   const toggle = async (p, key, value) => {
@@ -47,7 +63,11 @@ export default function Pages() {
     <div data-testid="admin-pages-page">
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-semibold">Sider</h1>
-        <Dialog open={open} onOpenChange={setOpen}>
+        <div className="flex gap-2">
+          <Button variant="outline" data-testid="new-template-page-button" onClick={() => setTemplateDialog(true)} className="rounded-sm">
+            <Layout className="w-4 h-4 mr-2" /> Ny side fra skabelon
+          </Button>
+          <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
             <Button data-testid="new-page-button" className="rounded-sm"><Plus className="w-4 h-4 mr-2" /> Ny side</Button>
           </DialogTrigger>
@@ -62,7 +82,39 @@ export default function Pages() {
             </form>
           </DialogContent>
         </Dialog>
+        </div>
       </div>
+
+      <Dialog open={templateDialog} onOpenChange={setTemplateDialog}>
+        <DialogContent className="max-w-3xl" data-testid="template-dialog">
+          <DialogHeader><DialogTitle>Vælg en færdig sideskabelon</DialogTitle></DialogHeader>
+          <p className="text-sm text-muted-foreground -mt-2">Siden er færdigdesignet og virker med det samme — du kan altid finjustere den i builderen bagefter.</p>
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-3 my-2">
+            {PAGE_TEMPLATES.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                data-testid={`template-${t.id}`}
+                onClick={() => { setTemplateId(t.id); if (!templateTitle) setTemplateTitle(t.name); }}
+                className={`border p-4 text-left transition-all ${templateId === t.id ? "border-primary bg-accent/50 shadow-sm" : "border-border hover:border-foreground/40"}`}
+              >
+                <Layout className="w-6 h-6 mb-3 text-muted-foreground" />
+                <p className="font-semibold text-sm">{t.name}</p>
+                <p className="text-xs text-muted-foreground mt-1 leading-relaxed">{t.description}</p>
+              </button>
+            ))}
+          </div>
+          <form onSubmit={createFromTemplate} className="flex gap-2 items-end">
+            <div className="flex-1">
+              <Label htmlFor="tpltitle">Sidetitel</Label>
+              <Input id="tpltitle" data-testid="template-title-input" required value={templateTitle} onChange={(e) => setTemplateTitle(e.target.value)} className="mt-1.5 rounded-sm" placeholder="Fx Vores historie" />
+            </div>
+            <Button type="submit" data-testid="template-create-submit" disabled={!templateId || !templateTitle.trim()} className="rounded-sm">
+              Opret side
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <div className="bg-card border border-border">
         {pages === null ? (
