@@ -294,6 +294,7 @@ async def get_settings():
 @api.get("/settings/public")
 async def public_settings():
     s = await get_settings()
+    ints = await get_integrations()
     return {
         "shop_name": s["shop_name"],
         "contact_email": s.get("contact_email", ""),
@@ -312,14 +313,15 @@ async def public_settings():
         "contact_postal_code": s.get("contact_postal_code", ""),
         "contact_city": s.get("contact_city", ""),
         "contact_cvr": s.get("contact_cvr", ""),
-        "quickpay_enabled": bool(QP_API_KEY),
+        "quickpay_enabled": bool(ints.get("quickpay_api_key") or QP_API_KEY),
     }
 
 
 @api.get("/admin/settings")
 async def admin_get_settings(admin=Depends(get_admin)):
     s = await get_settings()
-    s["quickpay_enabled"] = bool(QP_API_KEY)
+    ints = await get_integrations()
+    s["quickpay_enabled"] = bool(ints.get("quickpay_api_key") or QP_API_KEY)
     return s
 
 
@@ -355,7 +357,7 @@ async def get_media(mid: str):
 
 # ---------- Orders & QuickPay ----------
 
-ORDER_STATUSES = ["pending", "paid", "shipped", "completed", "cancelled", "payment_failed"]
+ORDER_STATUSES = ["pending", "paid", "processing", "shipped", "completed", "cancelled", "refunded", "payment_failed"]
 
 
 class CartItem(BaseModel):
@@ -380,12 +382,18 @@ class CheckoutIn(BaseModel):
     discount_code: Optional[str] = None
 
 
+async def get_qp_keys():
+    ints = await get_integrations()
+    return (ints.get("quickpay_api_key") or QP_API_KEY, ints.get("quickpay_private_key") or QP_PRIVATE_KEY)
+
+
 async def qp_request(method: str, path: str, body=None):
+    api_key, _ = await get_qp_keys()
     async with httpx.AsyncClient(timeout=20) as http:
         r = await http.request(
             method,
             QP_BASE + path,
-            auth=("", QP_API_KEY),
+            auth=("", api_key),
             headers={
                 "Accept": "application/json",
                 "Accept-Version": QP_VERSION,
@@ -457,8 +465,9 @@ async def create_checkout(payload: CheckoutIn):
             {**cust, "id": new_id(), "orders_count": 1, "total_spent": round(total, 2), "created_at": now_iso()}
         )
 
-    if not QP_API_KEY:
-        raise HTTPException(503, "QuickPay er ikke konfigureret endnu. Tilføj API-nøgler i backendens .env-fil.")
+    qp_api_key, _ = await get_qp_keys()
+    if not qp_api_key:
+        raise HTTPException(503, "QuickPay er ikke konfigureret endnu. Tilføj API-nøgler under Indstillinger → Integrationer.")
 
     payment = await qp_request("POST", "/payments", {"order_id": order_number, "currency": "DKK"})
     payment_id = payment["id"]
@@ -471,7 +480,7 @@ async def create_checkout(payload: CheckoutIn):
             "continue_url": f"{PUBLIC_URL}/tak/{order['id']}",
             "cancel_url": f"{PUBLIC_URL}/checkout",
             "callback_url": f"{PUBLIC_URL}/api/quickpay/callback",
-            "auto_capture": True,
+            "auto_capture": False,
         },
     )
     await db.orders.update_one({"id": order["id"]}, {"$set": {"quickpay_id": payment_id}})
@@ -518,6 +527,7 @@ async def quickpay_callback(request: Request):
                 await db.products.update_one({"id": item["product_id"]}, {"$inc": {"stock": -item["quantity"]}})
             if order.get("discount_code"):
                 await db.discount_codes.update_one({"code": order["discount_code"]}, {"$inc": {"used_count": 1}})
+            await send_order_status_email({**order, "status": "paid"})
         await db.orders.update_one({"order_number": order_number}, {"$set": {"status": "paid"}})
     else:
         await db.orders.update_one({"order_number": order_number}, {"$set": {"status": "payment_failed"}})
@@ -533,14 +543,35 @@ class OrderStatusIn(BaseModel):
     status: str
 
 
+QP_ACTIONS = {"completed": "capture", "cancelled": "cancel", "refunded": "refund"}
+
+
 @api.patch("/admin/orders/{oid}/status")
 async def admin_update_order_status(oid: str, payload: OrderStatusIn, admin=Depends(get_admin)):
     if payload.status not in ORDER_STATUSES:
         raise HTTPException(400, "Ugyldig status")
-    result = await db.orders.update_one({"id": oid}, {"$set": {"status": payload.status}})
-    if result.matched_count == 0:
+    order = await db.orders.find_one({"id": oid})
+    if not order:
         raise HTTPException(404, "Ordre ikke fundet")
-    return await db.orders.find_one({"id": oid}, {"_id": 0})
+    warning = None
+    action = QP_ACTIONS.get(payload.status)
+    qp_api_key, _ = await get_qp_keys()
+    if action and order.get("quickpay_id") and qp_api_key and order["status"] != payload.status:
+        try:
+            if action == "capture":
+                await qp_request("POST", f"/payments/{order['quickpay_id']}/capture", {"amount": to_ore(order["total"])})
+            elif action == "cancel":
+                await qp_request("POST", f"/payments/{order['quickpay_id']}/cancel")
+            elif action == "refund":
+                await qp_request("POST", f"/payments/{order['quickpay_id']}/refund", {"amount": to_ore(order["total"])})
+        except Exception:
+            warning = f"QuickPay-{action} fejlede — status er opdateret alligevel. Tjek QuickPay Manager."
+    await db.orders.update_one({"id": oid}, {"$set": {"status": payload.status}})
+    updated = await db.orders.find_one({"id": oid}, {"_id": 0})
+    await send_order_status_email(updated)
+    if warning:
+        updated["warning"] = warning
+    return updated
 
 
 @api.delete("/admin/orders/{oid}")
@@ -738,6 +769,14 @@ class IntegrationsIn(BaseModel):
     wc_url: str = ""
     wc_key: str = ""
     wc_secret: str = ""
+    quickpay_api_key: str = ""
+    quickpay_private_key: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
+    smtp_from_name: str = ""
 
 
 @api.get("/admin/integrations")
@@ -749,6 +788,13 @@ async def admin_get_integrations(admin=Depends(get_admin)):
         "gls_simulate": doc.get("gls_simulate", True),
         "wc_configured": bool(doc.get("wc_url") and doc.get("wc_key") and doc.get("wc_secret")),
         "wc_url": doc.get("wc_url", ""),
+        "quickpay_configured": bool(doc.get("quickpay_api_key") or QP_API_KEY),
+        "smtp_configured": bool(doc.get("smtp_host") and doc.get("smtp_from_email")),
+        "smtp_host": doc.get("smtp_host", ""),
+        "smtp_port": doc.get("smtp_port", 587),
+        "smtp_user": doc.get("smtp_user", ""),
+        "smtp_from_email": doc.get("smtp_from_email", ""),
+        "smtp_from_name": doc.get("smtp_from_name", ""),
     }
 
 
@@ -764,15 +810,17 @@ async def admin_update_integrations(payload: IntegrationsIn, admin=Depends(get_a
         "wc_url": payload.wc_url or existing.get("wc_url", ""),
         "wc_key": payload.wc_key or existing.get("wc_key", ""),
         "wc_secret": payload.wc_secret or existing.get("wc_secret", ""),
+        "quickpay_api_key": payload.quickpay_api_key or existing.get("quickpay_api_key", ""),
+        "quickpay_private_key": payload.quickpay_private_key or existing.get("quickpay_private_key", ""),
+        "smtp_host": payload.smtp_host or existing.get("smtp_host", ""),
+        "smtp_port": payload.smtp_port or existing.get("smtp_port", 587),
+        "smtp_user": payload.smtp_user or existing.get("smtp_user", ""),
+        "smtp_password": payload.smtp_password or existing.get("smtp_password", ""),
+        "smtp_from_email": payload.smtp_from_email or existing.get("smtp_from_email", ""),
+        "smtp_from_name": payload.smtp_from_name or existing.get("smtp_from_name", ""),
     }
     await db.integrations.update_one({"id": "integrations"}, {"$set": doc}, upsert=True)
-    return {
-        "gls_configured": bool(doc["gls_app_id"] and doc["gls_public_key"] and doc["gls_secret_key"]),
-        "gls_app_id": doc["gls_app_id"],
-        "gls_simulate": doc["gls_simulate"],
-        "wc_configured": bool(doc["wc_url"] and doc["wc_key"] and doc["wc_secret"]),
-        "wc_url": doc["wc_url"],
-    }
+    return await admin_get_integrations()
 
 
 # ---------- Konto (skift e-mail/adgangskode) ----------
@@ -934,7 +982,7 @@ async def admin_create_label(oid: str, admin=Depends(get_admin)):
         return {"tracking_id": order.get("tracking_id", ""), "already_created": True}
     ints = await get_integrations()
     if not (ints.get("gls_app_id") and ints.get("gls_public_key") and ints.get("gls_secret_key")):
-        raise HTTPException(503, "GLS-nøgler mangler. Tilføj dem under Indstillinger → Integrationer.")
+        raise HTTPException(400, "GLS-nøgler mangler. Tilføj dem under Indstillinger → Integrationer.")
     shipment = {
         "ClientReferenceCode": order["order_number"],
         "ShipmentDate": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
@@ -1197,6 +1245,179 @@ async def admin_wc_import_status(admin=Depends(get_admin)):
     return run or {"status": "never"}
 
 
+# ---------- E-mail: SMTP + redigerbare skabeloner ----------
+
+def fmt_dkk(v):
+    return f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".") + " kr."
+
+
+MAIL_TEMPLATE_SEEDS = [
+    {
+        "key": "order_confirmation",
+        "name": "Ordrebekræftelse (betaling gennemført)",
+        "subject": "Tak for din ordre {ordrenummer}",
+        "body": '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#1C1917;"><h1 style="font-family:Georgia,serif;font-weight:400;font-size:28px;">Tak for din ordre!</h1><p>Hej {navn},</p><p>Vi har modtaget din betaling for ordre <strong>{ordrenummer}</strong>.</p>{produkter_html}<p>Subtotal: {subtotal}<br/>Rabat: {rabat}<br/>Fragt: {fragt}<br/><strong>Total: {total}</strong></p><p>Vi giver besked, så snart din ordre er på vej.</p><p>Bedste hilsner<br/>{shop_navn}</p></div>',
+    },
+    {
+        "key": "order_processing",
+        "name": "Under behandling",
+        "subject": "Din ordre {ordrenummer} er under behandling",
+        "body": '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#1C1917;"><h1 style="font-family:Georgia,serif;font-weight:400;font-size:28px;">Vi arbejder på din ordre</h1><p>Hej {navn},</p><p>Din ordre <strong>{ordrenummer}</strong> er nu under behandling. Vi pakker den med omhu og giver besked, så snart den er afsendt.</p>{produkter_html}<p>Bedste hilsner<br/>{shop_navn}</p></div>',
+    },
+    {
+        "key": "order_shipped",
+        "name": "Ordre sendt",
+        "subject": "Din ordre {ordrenummer} er på vej",
+        "body": '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#1C1917;"><h1 style="font-family:Georgia,serif;font-weight:400;font-size:28px;">Din ordre er sendt!</h1><p>Hej {navn},</p><p>Din ordre <strong>{ordrenummer}</strong> er nu på vej til dig.</p><p>Sporingsnummer: <strong>{sporingsnummer}</strong></p><p>{pakkeshop}</p><p>Bedste hilsner<br/>{shop_navn}</p></div>',
+    },
+    {
+        "key": "order_completed",
+        "name": "Ordre gennemført",
+        "subject": "Din ordre {ordrenummer} er gennemført",
+        "body": '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#1C1917;"><h1 style="font-family:Georgia,serif;font-weight:400;font-size:28px;">Din ordre er gennemført</h1><p>Hej {navn},</p><p>Din ordre <strong>{ordrenummer}</strong> er nu gennemført, og betalingen er hævet. Vi håber, du bliver glad for dit køb!</p>{produkter_html}<p><strong>Total: {total}</strong></p><p>Tak fordi du handler hos os.</p><p>Bedste hilsner<br/>{shop_navn}</p></div>',
+    },
+    {
+        "key": "order_cancelled",
+        "name": "Ordre annulleret",
+        "subject": "Din ordre {ordrenummer} er annulleret",
+        "body": '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#1C1917;"><h1 style="font-family:Georgia,serif;font-weight:400;font-size:28px;">Din ordre er annulleret</h1><p>Hej {navn},</p><p>Din ordre <strong>{ordrenummer}</strong> er blevet annulleret. Har du spørgsmål, er du velkommen til at svare på denne mail.</p><p>Bedste hilsner<br/>{shop_navn}</p></div>',
+    },
+    {
+        "key": "order_refunded",
+        "name": "Ordre refunderet",
+        "subject": "Din ordre {ordrenummer} er refunderet",
+        "body": '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#1C1917;"><h1 style="font-family:Georgia,serif;font-weight:400;font-size:28px;">Din betaling er refunderet</h1><p>Hej {navn},</p><p>Vi har refunderet <strong>{total}</strong> for ordre <strong>{ordrenummer}</strong>. Beløbet er på din konto inden for 2-5 bankdage.</p><p>Bedste hilsner<br/>{shop_navn}</p></div>',
+    },
+]
+
+STATUS_TO_TEMPLATE = {
+    "paid": "order_confirmation",
+    "processing": "order_processing",
+    "shipped": "order_shipped",
+    "completed": "order_completed",
+    "cancelled": "order_cancelled",
+    "refunded": "order_refunded",
+}
+
+
+async def render_order_template(text, order, settings):
+    items_html = "".join(
+        f"<tr><td style='padding:6px 12px;border-bottom:1px solid #E7E5E4;'>{i['name']} × {i['quantity']}</td>"
+        f"<td style='padding:6px 12px;border-bottom:1px solid #E7E5E4;text-align:right;'>{fmt_dkk(i['price'] * i['quantity'])}</td></tr>"
+        for i in order.get("items", [])
+    )
+    items_text = "\n".join(f"{i['name']} × {i['quantity']} — {fmt_dkk(i['price'] * i['quantity'])}" for i in order.get("items", []))
+    c = order.get("customer", {})
+    pakkeshop = order.get("pakkeshop")
+    repl = {
+        "{navn}": c.get("name", ""),
+        "{email}": c.get("email", ""),
+        "{ordrenummer}": order.get("order_number", ""),
+        "{subtotal}": fmt_dkk(order.get("subtotal", 0)),
+        "{rabat}": fmt_dkk(order.get("discount", 0)),
+        "{fragt}": "Gratis" if not order.get("shipping") else fmt_dkk(order["shipping"]),
+        "{total}": fmt_dkk(order.get("total", 0)),
+        "{sporingsnummer}": order.get("tracking_id") or "",
+        "{shop_navn}": settings.get("shop_name", ""),
+        "{produkter}": items_text,
+        "{produkter_html}": f"<table style='width:100%;border-collapse:collapse;margin:1rem 0;'>{items_html}</table>",
+        "{pakkeshop}": f"Afhentning: {pakkeshop['name']}, {pakkeshop['street']}, {pakkeshop['zip_code']} {pakkeshop['city']}" if pakkeshop else "",
+    }
+    for k, v in repl.items():
+        text = text.replace(k, v)
+    return text
+
+
+async def send_email(to, subject, html_body):
+    ints = await get_integrations()
+    if not (ints.get("smtp_host") and ints.get("smtp_from_email")):
+        return False
+    import aiosmtplib
+    from email.message import EmailMessage
+
+    settings = await get_settings()
+    from_name = ints.get("smtp_from_name") or settings.get("shop_name", "Shop")
+    msg = EmailMessage()
+    msg["From"] = f"{from_name} <{ints['smtp_from_email']}>"
+    msg["To"] = to
+    msg["Subject"] = subject
+    msg.set_content(re.sub(r"<[^>]+>", "", html_body))
+    msg.add_alternative(html_body, subtype="html")
+    port = int(ints.get("smtp_port") or 587)
+    kwargs = {"hostname": ints["smtp_host"], "port": port, "timeout": 20}
+    if ints.get("smtp_user"):
+        kwargs["username"] = ints["smtp_user"]
+        kwargs["password"] = ints.get("smtp_password", "")
+    if port == 465:
+        kwargs["use_tls"] = True
+        kwargs["start_tls"] = False
+    else:
+        kwargs["start_tls"] = True
+    smtp = aiosmtplib.SMTP(**kwargs)
+    try:
+        await smtp.connect()
+        await smtp.send_message(msg)
+    finally:
+        await smtp.quit()
+    return True
+
+
+async def send_order_status_email(order):
+    key = STATUS_TO_TEMPLATE.get(order.get("status"))
+    if not key:
+        return False
+    tpl = await db.mail_templates.find_one({"key": key})
+    if not tpl or not tpl.get("active", True):
+        return False
+    settings = await get_settings()
+    subject = await render_order_template(tpl["subject"], order, settings)
+    body = await render_order_template(tpl["body"], order, settings)
+    try:
+        return await send_email(order["customer"]["email"], subject, body)
+    except Exception as e:
+        logger.error("SMTP send fejlede: %s", e)
+        return False
+
+
+@api.get("/admin/mail-templates")
+async def admin_list_mail_templates(admin=Depends(get_admin)):
+    return await db.mail_templates.find({}, {"_id": 0}).to_list(50)
+
+
+class MailTemplateIn(BaseModel):
+    subject: str
+    body: str
+    active: bool = True
+
+
+@api.put("/admin/mail-templates/{key}")
+async def admin_update_mail_template(key: str, payload: MailTemplateIn, admin=Depends(get_admin)):
+    result = await db.mail_templates.update_one({"key": key}, {"$set": payload.model_dump()})
+    if result.matched_count == 0:
+        raise HTTPException(404, "Skabelon ikke fundet")
+    return await db.mail_templates.find_one({"key": key}, {"_id": 0})
+
+
+class SmtpTestIn(BaseModel):
+    to: str
+
+
+@api.post("/admin/smtp/test")
+async def admin_smtp_test(payload: SmtpTestIn, admin=Depends(get_admin)):
+    settings = await get_settings()
+    try:
+        ok = await send_email(
+            payload.to,
+            f"Test-mail fra {settings.get('shop_name', 'din shop')}",
+            f"<div style='font-family:Arial,sans-serif;'><p>Hej!</p><p>Hvis du kan læse denne mail, er din SMTP-opsætning korrekt.</p><p>— {settings.get('shop_name', '')}</p></div>",
+        )
+    except Exception as e:
+        raise HTTPException(400, f"SMTP-fejl: {e}")
+    if not ok:
+        raise HTTPException(400, "SMTP er ikke konfigureret. Udfyld felterne og gem først.")
+    return {"ok": True}
+
+
 # ---------- Pages (drag & drop builder) ----------
 
 class PageIn(BaseModel):
@@ -1396,6 +1617,10 @@ async def seed():
         for p in SAMPLE_PAGES:
             doc = {"id": new_id(), "created_at": now_iso(), "updated_at": now_iso(), **p}
             await db.pages.insert_one(doc)
+
+    if await db.mail_templates.count_documents({}) == 0:
+        for t in MAIL_TEMPLATE_SEEDS:
+            await db.mail_templates.insert_one({"id": new_id(), "active": True, **t})
 
 
 @app.on_event("startup")

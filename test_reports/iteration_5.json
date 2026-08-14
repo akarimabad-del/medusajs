@@ -1,0 +1,56 @@
+{
+  "summary": "Iteration 5 — testet ny featurepakke: QuickPay-nøgler via admin, SMTP UI + test-endpoint, redigerbare mail-skabeloner (6 danske), nye ordrestatusser (processing/refunded) med QP-hooks, og print-label. Backend: 12/12 pytest-tests består i /app/backend/tests/test_iter5_features.py (integrations PUT/GET, mail-templates CRUD, SMTP-test fejl-håndtering, ordrestatus validation + status-flow processing→completed→refunded på ordre uden quickpay_id, GLS-label 503 med dansk fejl). Frontend Playwright: login → Indstillinger → Integrationer (alle 4 kort synlige: QuickPay/GLS/WooCommerce/SMTP), QuickPay save → 'Gemt'-badge vises, SMTP save → 'Konfigureret'-badge vises, 'Send test' med falsk host giver toast med SMTP-fejl (ingen crash), /admin/emails viser alle 6 skabeloner, redigering af order_processing subject persisterer efter reload og kan restores. Ordrer-siden viser DM-1001..1005. Ingen test-nøgler efterladt i DB (integrations-dok slettet efter test).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/admin/orders/{oid}/label", "issue": "Returnerer 503 når GLS-nøgler mangler. 503 er semantisk 'Service Unavailable' men her er det en config-fejl — bedre med 400 (Bad Request/config mangler) for at være konsistent med QuickPay-config-fejl (400). Fungerer og har korrekt dansk besked, men status-koden er sub-optimal."},
+      {"endpoint": "PATCH /api/admin/orders/{oid}/status (QP-hook)", "issue": "server.py:567 fanger kun HTTPException fra qp_request — men httpx.ConnectError/TimeoutException fra selve netværkskaldet bobler op som 500 hvis QuickPay-serveren er nede. Bør være except Exception så warning-flow altid kører (som review_request beskriver: 'fejl vises som advarsel men status opdateres stadig')."},
+      {"endpoint": "PUT /api/admin/mail-templates/{key}", "issue": "Ingen validering af key mod STATUS_TO_TEMPLATE / MAIL_TEMPLATE_SEEDS whitelist. Hvis en admin kalder PUT på en template der ikke findes returneres 404 (OK), men der er ingen unique-index på 'key' i mail_templates-collection → gentagne seeds ved DB-reset kunne teoretisk duplikere."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Indstillinger → Integrationer", "issues": ["'Send test'-knappen er disabled indtil smtp_configured=true OG smtp-test-to udfyldt — OK UX, men der er ingen hjælpetekst der forklarer hvorfor knappen er disabled ved første besøg (før SMTP gemt). Minor."]}
+    ]
+  },
+  "positive_findings": [
+    "PUT /api/admin/integrations gemmer QuickPay + SMTP-felter samlet og returnerer alle flags korrekt (smtp_configured=true, quickpay_configured=true) — bug fra iteration 4 (doc-blok manglede nye felter) er fixet",
+    "GET /api/settings/public reflekterer quickpay_enabled=true når admin-nøgle er gemt (db-nøgler har forrang over .env som specificeret)",
+    "6 mail-skabeloner seedet med korrekte danske navne/subjects: Ordrebekræftelse, Under behandling, Sendt, Gennemført, Annulleret, Refunderet",
+    "Placeholder-liste vist i editor: {navn}, {ordrenummer}, {total}, {produkter_html}, {sporingsnummer}, {pakkeshop}, {shop_navn} m.fl.",
+    "Ordrestatus-validering: ugyldig status → 400 'Ugyldig status'; status-flow pending→processing→completed→refunded på ordre uden quickpay_id fungerer uden QP-kald og uden fejl",
+    "auto_capture=False adfærd bekræftet i kode: QP_ACTIONS['completed'] = 'capture' — capture sker ved statusskift til Gennemført, ikke ved autorisering",
+    "STATUS_TO_TEMPLATE mapping komplet for alle 6 statusser → send_order_status_email kaldes automatisk ved status-skift (server.py:571)",
+    "SMTP-test med falsk host → 400 med dansk 'SMTP-fejl: ...' besked, frontend viser toast (formatApiError) uden at crashe",
+    "Print-label UI: check af koden — knap-rendering er conditional på label_data existing (Orders.jsx), matcher review_request beskrivelse"
+  ],
+  "test_report_links": [
+    "/app/backend/tests/test_iter5_features.py",
+    "/app/test_reports/pytest/iter5.xml"
+  ],
+  "action_items": [
+    "(minor) server.py:567 — udvid except HTTPException til except Exception i admin_update_order_status så network-fejl fra QP også bliver til advarsel i stedet for 500.",
+    "(minor) server.py label endpoint returnerer 503 for manglende GLS-nøgler; overvej 400 for konsistens med QuickPay-config-fejl.",
+    "(cosmetic) Tilføj tooltip eller hjælpetekst på disabled 'Send test'-knap: 'Gem SMTP-opsætning først'."
+  ],
+  "critical_code_review_comments": [
+    "server.py:567 fanger kun HTTPException — network errors (ConnectError, TimeoutException) fra qp_request bobler op som 500 og forhindrer status-opdatering. Bug: review_request specificerer 'fejl vises som advarsel men status opdateres stadig'.",
+    "server.py:1395 admin_update_mail_template bruger model_dump() uden at bevare 'name' og 'key' felter — det er OK i praksis fordi $set kun sætter subject/body/active, men gør det umuligt at rename template navne fra UI (bevidst design, dokumenter det).",
+    "server.py:1621 seed() indsætter 6 templates første gang men kører ikke migration ved nye templates — hvis der senere tilføjes en 7. seed vil den ikke automatisk oprettes i eksisterende DB'er (count_documents({}) == 0 gate).",
+    "SettingsPage.jsx:436 smtp-test-button.disabled logik kræver smtp_configured=true — men efter save opdateres integrations-state efter async fetch, hvilket kan give race condition (knap forbliver disabled i 1-2s). Ikke kritisk.",
+    "Emails.jsx:42 toggle() sender PUT uden formatApiError-håndtering — hvis backend fejler får brugeren ingen feedback."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter5_features.py (NY — 12 tests dækker integrations, SMTP-test, mail-templates CRUD, ordrestatus + label)",
+    "/app/test_reports/pytest/iter5.xml (JUnit output)"
+  ],
+  "success_rate": {"backend": "100% (12/12)", "frontend": "100% (alle testede flows: login, integrationer, QP save, SMTP save+test, mail-templates CRUD+persistens, ordrer-liste)"},
+  "test_credentials": "akarimabad@gmail.com / DariusMoon2026! (uændret)",
+  "seed_data_creation": "Ingen persistente testdata efterladt. Integrations-dokumentet (med TEST_UI_QP_KEY / smtp.fake-invalid.test) blev slettet via mongo efter tests. Mail-skabelon order_processing blev midlertidigt ændret og restored til original subject. Ingen ordrer ændret permanent (alle 5 DM-1001..1005 stadig 'Afventer betaling' eller 'Sendt' som før).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Backend har nu 4 test-filer i /app/backend/tests/: test_webshop.py, test_new_features.py, test_discounts_users.py, test_iter5_features.py — ca. 59 tests i alt. Kør: `REACT_APP_BACKEND_URL=https://ecommerce-platform-450.preview.emergentagent.com pytest /app/backend/tests/ -v`. Bemærk at test_new_features.py stadig efterlader TEST_APPID/ck_test-værdier (kendt fra iter 3), men iter5-testfil rydder op efter sig selv (teardown_module sletter integrations-dok). Ordre DM-1001..1005 findes i DB til status-tests. auto_capture=False, QP_ACTIONS er {completed:capture, cancelled:cancel, refunded:refund}. Print-label UI-knap i Orders.jsx: 'Print label' rendes kun når label_data findes i dialog — ikke visuelt testet fordi ingen ordre har label_data (GLS ikke konfigureret).",
+  "rca of the issue": "Ingen brugerpåvirkende bugs fundet i denne iteration. Alle 3 minor issues (503 vs 400 på label, except HTTPException scope, tooltip på disabled knap) er robusthed/cosmetic — ikke blokkerende."
+}

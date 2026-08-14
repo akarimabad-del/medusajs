@@ -61,6 +61,14 @@
 - Skabeloner indeholder live produktgrids (data-product-grid) og dm-section klasser, så de både virker med det samme OG kan finjusteres i GrapesJS-builderen bagefter
 - Verificeret e2e: skabelon valgt → side "Inspiration" oprettet → live-side viser hero + produktgrid med 4 produkter
 
+### Opdatering 14-08-2026: QuickPay-nøgler i admin, ordrestatusser + QuickPay-handlinger, mail-skabeloner, SMTP, print label
+- **QuickPay-nøgler via admin**: Indstillinger → Integrationer → QuickPay (overskriver .env-fallback). auto_capture slået FRA — betaling autoriseres først, hæves ved "Gennemført"
+- **Nye ordrestatusser**: "Under behandling" (processing) og "Refunderet" (refunded). Statusændringer udløser QuickPay-handlinger: Gennemført → capture, Annulleret → cancel, Refunderet → refund (fejl vises som advarsel, status opdateres stadig)
+- **Mail-skabeloner**: /admin/emails — 6 redigerbare danske skabeloner (ordrebekræftelse, under behandling, sendt, gennemført, annulleret, refunderet) med placeholders ({navn}, {ordrenummer}, {total}, {produkter_html} m.fl.), aktiv/inaktiv toggle. Sendes automatisk ved statusskift + ved QuickPay callback
+- **SMTP**: Indstillinger → Integrationer → SMTP (host, port 465=SSL/587=STARTTLS, bruger, adgangskode, afsender) + "Send test"-knap (aiosmtplib)
+- **Print label**: ordredetalje har nu både "Download label (PDF)" og "Print label" (åbner print-dialog direkte)
+- Test: 12/12 backend + 100% frontend (iteration_5). Minor fixes efterfølgende: QP-hook fanger nu ALLE fejl som advarsel, GLS-label 400 i stedet for 503, tooltip på disabled Send test-knap, fejl-feedback på skabelon-toggle
+
 ## Mangler / næste skridt
 - **P0:** Bruger skal tilføje QUICKPAY_API_KEY + QUICKPAY_PRIVATE_KEY i /app/backend/.env (QuickPay Manager → Settings → Integration) + genstart backend — ellers virker betaling ikke
 - **P1:** E-mail-notifikation ved ny ordre/kontaktbesked (fx Resend)

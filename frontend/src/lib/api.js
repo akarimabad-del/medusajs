@@ -30,8 +30,10 @@ export const formatApiError = (e) => {
 export const ORDER_STATUS_LABELS = {
   pending: "Afventer betaling",
   paid: "Betalt",
+  processing: "Under behandling",
   shipped: "Sendt",
   completed: "Gennemført",
   cancelled: "Annulleret",
+  refunded: "Refunderet",
   payment_failed: "Betaling fejlet",
 };

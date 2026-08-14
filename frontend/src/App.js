@@ -26,6 +26,7 @@ import Menus from "@/pages/admin/Menus";
 import Customers from "@/pages/admin/Customers";
 import Discounts from "@/pages/admin/Discounts";
 import Users from "@/pages/admin/Users";
+import Emails from "@/pages/admin/Emails";
 
 function App() {
   return (
@@ -59,6 +60,7 @@ function App() {
                 <Route path="kunder" element={<Customers />} />
                 <Route path="rabatkoder" element={<Discounts />} />
                 <Route path="brugere" element={<Users />} />
+                <Route path="emails" element={<Emails />} />
               </Route>
             </Routes>
           </BrowserRouter>

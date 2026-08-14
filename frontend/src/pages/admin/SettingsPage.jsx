@@ -25,6 +25,10 @@ export default function SettingsPage() {
   const [wcForm, setWcForm] = useState({ wc_url: "", wc_key: "", wc_secret: "" });
   const [wcStatus, setWcStatus] = useState(null);
   const [account, setAccount] = useState({ current_password: "", new_email: "", new_password: "" });
+  const [qpForm, setQpForm] = useState({ quickpay_api_key: "", quickpay_private_key: "" });
+  const [smtpForm, setSmtpForm] = useState({ smtp_host: "", smtp_port: 587, smtp_user: "", smtp_password: "", smtp_from_email: "", smtp_from_name: "" });
+  const [smtpTestTo, setSmtpTestTo] = useState("");
+  const [smtpTesting, setSmtpTesting] = useState(false);
   const logoRef = useRef(null);
   const faviconRef = useRef(null);
 
@@ -34,6 +38,15 @@ export default function SettingsPage() {
       setIntegrations(r.data);
       setGlsForm({ gls_app_id: r.data.gls_app_id || "", gls_public_key: "", gls_secret_key: "", gls_simulate: r.data.gls_simulate });
       setWcForm({ wc_url: r.data.wc_url || "", wc_key: "", wc_secret: "" });
+      setQpForm({ quickpay_api_key: "", quickpay_private_key: "" });
+      setSmtpForm({
+        smtp_host: r.data.smtp_host || "",
+        smtp_port: r.data.smtp_port || 587,
+        smtp_user: r.data.smtp_user || "",
+        smtp_password: "",
+        smtp_from_email: r.data.smtp_from_email || "",
+        smtp_from_name: r.data.smtp_from_name || "",
+      });
     }).catch(() => {});
     api.get("/admin/import/wc/status").then((r) => setWcStatus(r.data)).catch(() => {});
   }, []);
@@ -97,6 +110,38 @@ export default function SettingsPage() {
     }
   };
 
+  const saveQp = async () => {
+    try {
+      const r = await api.put("/admin/integrations", { ...qpForm, gls_simulate: glsForm.gls_simulate });
+      setIntegrations(r.data);
+      toast.success("QuickPay-nøgler gemt");
+    } catch (err) {
+      toast.error(formatApiError(err));
+    }
+  };
+
+  const saveSmtp = async () => {
+    try {
+      const r = await api.put("/admin/integrations", { ...smtpForm, smtp_port: parseInt(smtpForm.smtp_port) || 587, gls_simulate: glsForm.gls_simulate });
+      setIntegrations(r.data);
+      toast.success("SMTP-indstillinger gemt");
+    } catch (err) {
+      toast.error(formatApiError(err));
+    }
+  };
+
+  const testSmtp = async () => {
+    setSmtpTesting(true);
+    try {
+      await api.post("/admin/smtp/test", { to: smtpTestTo });
+      toast.success(`Test-mail sendt til ${smtpTestTo}`);
+    } catch (err) {
+      toast.error(formatApiError(err));
+    } finally {
+      setSmtpTesting(false);
+    }
+  };
+
   const startImport = async () => {
     try {
       await api.post("/admin/import/wc");
@@ -143,7 +188,7 @@ export default function SettingsPage() {
         <form onSubmit={saveSettings} className="bg-card border border-border p-6 space-y-5">
           {!form.quickpay_enabled && (
             <div data-testid="quickpay-warning" className="border border-amber-300 bg-amber-50 text-amber-900 text-sm p-4">
-              <strong>QuickPay er ikke konfigureret.</strong> Tilføj <code>QUICKPAY_API_KEY</code> og <code>QUICKPAY_PRIVATE_KEY</code> i backendens <code>.env</code>-fil (QuickPay Manager → Settings → Integration), og genstart backenden.
+              <strong>QuickPay er ikke konfigureret.</strong> Tilføj dine nøgler under fanen <strong>Integrationer</strong> (find dem i QuickPay Manager → Settings → Integration).
             </div>
           )}
           <div>
@@ -261,6 +306,25 @@ export default function SettingsPage() {
 
       {tab === "Integrationer" && (
         <div className="space-y-6">
+          <div className="bg-card border border-border p-6" data-testid="quickpay-card">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="font-semibold">QuickPay</h2>
+              {integrations?.quickpay_configured ? <Badge>Gemt</Badge> : <Badge variant="secondary">Ikke konfigureret</Badge>}
+            </div>
+            <p className="text-xs text-muted-foreground mb-4">Nøgler fra QuickPay Manager → Settings → Integration (API user key + Private key).</p>
+            <div className="space-y-4">
+              <div>
+                <Label>API-nøgle (API User Key)</Label>
+                <Input type="password" data-testid="quickpay-api-key" placeholder={integrations?.quickpay_configured ? "(gemt — udfyld kun ved ændring)" : ""} value={qpForm.quickpay_api_key} onChange={(e) => setQpForm((f) => ({ ...f, quickpay_api_key: e.target.value }))} className="mt-1.5 rounded-sm" />
+              </div>
+              <div>
+                <Label>Private key</Label>
+                <Input type="password" data-testid="quickpay-private-key" placeholder={integrations?.quickpay_configured ? "(gemt — udfyld kun ved ændring)" : ""} value={qpForm.quickpay_private_key} onChange={(e) => setQpForm((f) => ({ ...f, quickpay_private_key: e.target.value }))} className="mt-1.5 rounded-sm" />
+              </div>
+              <Button data-testid="quickpay-save" onClick={saveQp} className="rounded-sm">Gem QuickPay-nøgler</Button>
+            </div>
+          </div>
+
           <div className="bg-card border border-border p-6" data-testid="gls-card">
             <div className="flex items-center justify-between mb-4">
               <h2 className="font-semibold">GLS Click &amp; Ship</h2>
@@ -326,6 +390,54 @@ export default function SettingsPage() {
                   {wcStatus.error && <p className="text-destructive mt-1">{wcStatus.error}</p>}
                 </div>
               )}
+            </div>
+          </div>
+          <div className="bg-card border border-border p-6" data-testid="smtp-card">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="font-semibold">SMTP (udgående mails)</h2>
+              {integrations?.smtp_configured ? <Badge>Konfigureret</Badge> : <Badge variant="secondary">Ikke konfigureret</Badge>}
+            </div>
+            <p className="text-xs text-muted-foreground mb-4">Bruges til ordremails til kunderne. Port 587 = STARTTLS, port 465 = SSL. Brug fx din udbyders SMTP eller en app-adgangskode fra Gmail.</p>
+            <div className="space-y-4">
+              <div className="grid grid-cols-3 gap-4">
+                <div className="col-span-2">
+                  <Label>SMTP-host</Label>
+                  <Input data-testid="smtp-host" placeholder="smtp.gmail.com" value={smtpForm.smtp_host} onChange={(e) => setSmtpForm((f) => ({ ...f, smtp_host: e.target.value }))} className="mt-1.5 rounded-sm" />
+                </div>
+                <div>
+                  <Label>Port</Label>
+                  <Input type="number" data-testid="smtp-port" value={smtpForm.smtp_port} onChange={(e) => setSmtpForm((f) => ({ ...f, smtp_port: e.target.value }))} className="mt-1.5 rounded-sm" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <Label>Brugernavn</Label>
+                  <Input data-testid="smtp-user" value={smtpForm.smtp_user} onChange={(e) => setSmtpForm((f) => ({ ...f, smtp_user: e.target.value }))} className="mt-1.5 rounded-sm" />
+                </div>
+                <div>
+                  <Label>Adgangskode</Label>
+                  <Input type="password" data-testid="smtp-password" placeholder={integrations?.smtp_configured ? "(gemt — udfyld kun ved ændring)" : ""} value={smtpForm.smtp_password} onChange={(e) => setSmtpForm((f) => ({ ...f, smtp_password: e.target.value }))} className="mt-1.5 rounded-sm" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <Label>Afsender e-mail</Label>
+                  <Input type="email" data-testid="smtp-from-email" placeholder="hej@dariusmoon.dk" value={smtpForm.smtp_from_email} onChange={(e) => setSmtpForm((f) => ({ ...f, smtp_from_email: e.target.value }))} className="mt-1.5 rounded-sm" />
+                </div>
+                <div>
+                  <Label>Afsender navn</Label>
+                  <Input data-testid="smtp-from-name" placeholder="Darius Moon" value={smtpForm.smtp_from_name} onChange={(e) => setSmtpForm((f) => ({ ...f, smtp_from_name: e.target.value }))} className="mt-1.5 rounded-sm" />
+                </div>
+              </div>
+              <div className="flex gap-2 items-end">
+                <Button data-testid="smtp-save" onClick={saveSmtp} className="rounded-sm">Gem SMTP</Button>
+                <div className="flex gap-2 flex-1">
+                  <Input type="email" data-testid="smtp-test-to" placeholder="Send test-mail til…" value={smtpTestTo} onChange={(e) => setSmtpTestTo(e.target.value)} className="rounded-sm" />
+                  <Button variant="outline" data-testid="smtp-test-button" onClick={testSmtp} disabled={!integrations?.smtp_configured || !smtpTestTo || smtpTesting} title={!integrations?.smtp_configured ? "Gem SMTP-opsætningen først" : ""} className="rounded-sm">
+                    {smtpTesting ? "Sender…" : "Send test"}
+                  </Button>
+                </div>
+              </div>
             </div>
           </div>
         </div>

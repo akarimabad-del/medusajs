@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 
-const STATUS_VARIANT = { paid: "default", shipped: "default", completed: "default", pending: "secondary", payment_failed: "destructive", cancelled: "destructive" };
+const STATUS_VARIANT = { paid: "default", shipped: "default", completed: "default", pending: "secondary", processing: "secondary", payment_failed: "destructive", cancelled: "destructive", refunded: "destructive" };
 
 export default function Orders() {
   const [orders, setOrders] = useState(null);
@@ -21,8 +21,9 @@ export default function Orders() {
 
   const setStatus = async (o, status) => {
     try {
-      await api.patch(`/admin/orders/${o.id}/status`, { status });
+      const r = await api.patch(`/admin/orders/${o.id}/status`, { status });
       toast.success(`Ordre ${o.order_number} opdateret`);
+      if (r.data?.warning) toast.warning(r.data.warning);
       load();
       if (selected?.id === o.id) setSelected((s) => ({ ...s, status }));
     } catch {
@@ -49,6 +50,20 @@ export default function Orders() {
       toast.error(e?.response?.data?.detail || "Kunne ikke oprette label");
     } finally {
       setLabelBusy(false);
+    }
+  };
+
+  const printLabel = async (o) => {
+    try {
+      const r = await api.get(`/admin/orders/${o.id}/label`, { responseType: "blob" });
+      const url = URL.createObjectURL(new Blob([r.data], { type: "application/pdf" }));
+      const iframe = document.createElement("iframe");
+      iframe.style.display = "none";
+      iframe.src = url;
+      document.body.appendChild(iframe);
+      iframe.onload = () => iframe.contentWindow?.print();
+    } catch {
+      toast.error("Ingen label at printe");
     }
   };
 
@@ -159,6 +174,9 @@ export default function Orders() {
                     <div className="flex items-center gap-3">
                       <button data-testid="download-label" onClick={() => downloadLabel(selected)} className="text-sm px-4 py-2 border border-border rounded-sm hover:bg-accent transition-colors">
                         Download label (PDF)
+                      </button>
+                      <button data-testid="print-label" onClick={() => printLabel(selected)} className="text-sm px-4 py-2 bg-primary text-primary-foreground rounded-sm hover:opacity-90 transition-opacity">
+                        Print label
                       </button>
                       {selected.tracking_id && <span className="text-sm text-muted-foreground">Tracking: {selected.tracking_id}</span>}
                     </div>
