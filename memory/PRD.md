@@ -25,6 +25,11 @@
 - Seed: 4 demo-produkter, 3 kategorier, 2 sider (om-os, handelsbetingelser)
 - Test: 15/15 backend + alle frontend-flows bestået (iteration_1)
 
+### Opdatering 14-08-2026: Udvidet GrapesJS-blokbibliotek
+- 15 nye custom-blokke i kategorien "Darius Moon" (/app/frontend/src/pages/admin/builderBlocks.js): Hero, Overskrift + tekst, Billede + tekst, Tekst + billede, 3 kolonner, Billedgalleri, CTA banner, Citat, FAQ, Nyhedsbrev, Video, Knap, Adskiller, Mellemrum, Kontaktinfo
+- Alle blokke er på dansk og matcher shopens stil (Playfair Display / Manrope, stone-palet)
+- Verificeret i builderen via browser-test
+
 ## Mangler / næste skridt
 - **P0:** Bruger skal tilføje QUICKPAY_API_KEY + QUICKPAY_PRIVATE_KEY i /app/backend/.env (QuickPay Manager → Settings → Integration) + genstart backend — ellers virker betaling ikke
 - **P1:** E-mail-notifikation ved ny ordre/kontaktbesked (fx Resend)
