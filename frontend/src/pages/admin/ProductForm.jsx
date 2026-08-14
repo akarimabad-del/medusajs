@@ -10,7 +10,7 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 
-const EMPTY = { name: "", slug: "", description: "", price: "", sale_price: "", stock: 0, category: "", images: [], featured: false, active: true };
+const EMPTY = { name: "", slug: "", description: "", price: "", sale_price: "", stock: 0, category: "", images: [], featured: false, active: true, related_ids: [] };
 
 export default function ProductForm() {
   const { id } = useParams();
@@ -18,25 +18,27 @@ export default function ProductForm() {
   const fileRef = useRef(null);
   const [form, setForm] = useState(EMPTY);
   const [categories, setCategories] = useState([]);
+  const [allProducts, setAllProducts] = useState([]);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [imgUrl, setImgUrl] = useState("");
 
   useEffect(() => {
     api.get("/categories").then((r) => setCategories(r.data)).catch(() => {});
-    if (id) {
-      api.get("/admin/products").then((r) => {
+    api.get("/admin/products").then((r) => {
+      setAllProducts(r.data);
+      if (id) {
         const p = r.data.find((x) => x.id === id);
         if (p) {
           setForm({
             name: p.name, slug: p.slug, description: p.description || "",
             price: p.price, sale_price: p.sale_price ?? "", stock: p.stock,
             category: p.category || "", images: p.images || [],
-            featured: !!p.featured, active: !!p.active,
+            featured: !!p.featured, active: !!p.active, related_ids: p.related_ids || [],
           });
         }
-      });
-    }
+      }
+    });
   }, [id]);
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
@@ -63,6 +65,18 @@ export default function ProductForm() {
     if (!imgUrl.trim()) return;
     set("images", [...form.images, imgUrl.trim()]);
     setImgUrl("");
+  };
+
+  const relatedProducts = allProducts.filter((p) => form.related_ids.includes(p.id));
+  const selectableProducts = allProducts.filter((p) => p.id !== id && !form.related_ids.includes(p.id));
+
+  const addRelated = (pid) => {
+    if (!pid) return;
+    set("related_ids", [...form.related_ids, pid]);
+  };
+
+  const removeRelated = (pid) => {
+    set("related_ids", form.related_ids.filter((x) => x !== pid));
   };
 
   const submit = async (e) => {
@@ -174,6 +188,40 @@ export default function ProductForm() {
               </Select>
             </div>
           </div>
+
+          <div className="bg-card border border-border p-6 space-y-4" data-testid="related-products-picker">
+            <div>
+              <Label>Mersalg (relaterede produkter)</Label>
+              <p className="text-xs text-muted-foreground mt-1">Vises under produktet som "Købes ofte sammen med".</p>
+            </div>
+            {relatedProducts.length > 0 && (
+              <ul className="space-y-2">
+                {relatedProducts.map((p) => (
+                  <li key={p.id} data-testid={`related-chip-${p.slug}`} className="flex items-center justify-between gap-2 border border-border px-3 py-2 text-sm">
+                    <span className="truncate">{p.name}</span>
+                    <button type="button" data-testid={`related-remove-${p.slug}`} onClick={() => removeRelated(p.id)} className="text-muted-foreground hover:text-destructive transition-colors" aria-label={`Fjern ${p.name}`}>
+                      <X className="w-4 h-4" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <Select value="" onValueChange={addRelated}>
+              <SelectTrigger data-testid="related-products-select" className="rounded-sm">
+                <SelectValue placeholder="Tilføj produkt…" />
+              </SelectTrigger>
+              <SelectContent>
+                {selectableProducts.length === 0 ? (
+                  <SelectItem value="__none" disabled>Ingen flere produkter</SelectItem>
+                ) : (
+                  selectableProducts.map((p) => (
+                    <SelectItem key={p.id} value={p.id} data-testid={`related-option-${p.slug}`}>{p.name}</SelectItem>
+                  ))
+                )}
+              </SelectContent>
+            </Select>
+          </div>
+
           <div className="bg-card border border-border p-6 space-y-4">
             <div className="flex items-center justify-between">
               <Label htmlFor="pactive">Aktiv (synlig i shop)</Label>

@@ -89,6 +89,13 @@
 - Dansk guide: DOCKER-LOKALT.md (Docker Desktop, compose up, admin-login, porte, oprydning)
 - REACT_APP_BACKEND_URL sættes som build-arg = PUBLIC_URL (nginx proxyer /api, så alt går via :3000)
 
+### Opdatering 14-08-2026 (eftermiddag): Shop-banner + mersalg færdiggjort
+- **Shop-banner**: Indstillinger → Shop-fanen — til/fra, billede (upload/URL), overskrift, tekst, knaptekst + knap-URL. Renderes øverst på /shop (ShopBanner i Shop.jsx, data-testid="shop-banner"). Fix: SettingsIn-manglen i server.py (banner-felter blev droppet ved PUT) er rettet
+- **Mersalg (cross-selling)**: related_ids på produkter; admin vælger relaterede produkter i ProductForm (dropdown + chips, data-testid="related-products-picker"). GET /api/products/{slug} beriger med 'related' (kun aktive, maks 20). Produktvisiden viser "Købes ofte sammen med" (data-testid="related-section")
+- Oprydning: duplikeret/korrumperet hale fjernet fra Shop.jsx og ProductForm.jsx; manglende allProducts-state tilføjet
+- Test: iteration_7 — 7/7 backend pytest + E2E Playwright-screenshots (banner på /shop, picker i admin, related-section på produktside). Testdata ryddet op (banner slået fra, related_ids nulstillet)
+
+
 ## Mangler / næste skridt
 - **P0:** Bruger skal tilføje QUICKPAY_API_KEY + QUICKPAY_PRIVATE_KEY i /app/backend/.env (QuickPay Manager → Settings → Integration) + genstart backend — ellers virker betaling ikke
 - **P1:** E-mail-notifikation ved ny ordre/kontaktbesked (fx Resend)

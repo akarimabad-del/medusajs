@@ -150,6 +150,7 @@ class ProductIn(BaseModel):
     images: List[str] = []
     featured: bool = False
     active: bool = True
+    related_ids: List[str] = []
 
 
 def product_out(p):
@@ -175,6 +176,10 @@ async def get_product(slug: str):
     p = await db.products.find_one({"slug": slug, "active": True}, {"_id": 0})
     if not p:
         raise HTTPException(404, "Produkt ikke fundet")
+    related_ids = p.get("related_ids") or []
+    p["related"] = []
+    if related_ids:
+        p["related"] = await db.products.find({"id": {"$in": related_ids}, "active": True}, {"_id": 0}).to_list(20)
     return p
 
 
@@ -273,6 +278,12 @@ DEFAULT_SETTINGS = {
     "shop_show_search": True,
     "shop_show_filters": True,
     "shop_show_sort": True,
+    "shop_banner_enabled": False,
+    "shop_banner_image": "",
+    "shop_banner_heading": "",
+    "shop_banner_text": "",
+    "shop_banner_button_text": "",
+    "shop_banner_button_url": "/shop",
 }
 
 
@@ -304,6 +315,12 @@ class SettingsIn(BaseModel):
     shop_show_search: bool = True
     shop_show_filters: bool = True
     shop_show_sort: bool = True
+    shop_banner_enabled: bool = False
+    shop_banner_image: str = ""
+    shop_banner_heading: str = ""
+    shop_banner_text: str = ""
+    shop_banner_button_text: str = ""
+    shop_banner_button_url: str = "/shop"
 
 
 async def get_settings():
@@ -343,6 +360,12 @@ async def public_settings():
         "shop_show_search": bool(s.get("shop_show_search", True)),
         "shop_show_filters": bool(s.get("shop_show_filters", True)),
         "shop_show_sort": bool(s.get("shop_show_sort", True)),
+        "shop_banner_enabled": bool(s.get("shop_banner_enabled", False)),
+        "shop_banner_image": s.get("shop_banner_image", ""),
+        "shop_banner_heading": s.get("shop_banner_heading", ""),
+        "shop_banner_text": s.get("shop_banner_text", ""),
+        "shop_banner_button_text": s.get("shop_banner_button_text", ""),
+        "shop_banner_button_url": s.get("shop_banner_button_url", "/shop"),
         "quickpay_enabled": bool(ints.get("quickpay_api_key") or QP_API_KEY),
     }
 

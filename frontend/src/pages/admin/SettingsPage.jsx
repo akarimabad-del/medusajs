@@ -33,6 +33,7 @@ export default function SettingsPage() {
   const [smtpTesting, setSmtpTesting] = useState(false);
   const logoRef = useRef(null);
   const faviconRef = useRef(null);
+  const bannerRef = useRef(null);
 
   useEffect(() => {
     api.get("/admin/settings").then((r) => setForm(r.data)).catch(() => {});
@@ -372,6 +373,53 @@ export default function SettingsPage() {
             <Textarea id="shopintro" data-testid="shop-intro-input" rows={3} placeholder="Fx: Håndplukkede produkter til dit hjem…" value={form.shop_intro || ""} onChange={set("shop_intro")} className="mt-1.5 rounded-sm" />
           </div>
           <div className="space-y-4 border-t border-border pt-5">
+            <div className="flex items-center justify-between">
+              <div>
+                <Label>Banner øverst på shopsiden</Label>
+                <p className="text-xs text-muted-foreground">Fx kampagne eller nyhed med billede og knap</p>
+              </div>
+              <Switch data-testid="shop-banner-enabled" checked={!!form.shop_banner_enabled} onCheckedChange={(v) => setForm((f) => ({ ...f, shop_banner_enabled: v }))} />
+            </div>
+            {form.shop_banner_enabled && (
+              <div className="space-y-4 border border-border p-4" data-testid="shop-banner-settings">
+                <div>
+                  <Label>Bannerbillede</Label>
+                  <div className="flex items-center gap-3 mt-1.5">
+                    {form.shop_banner_image ? (
+                      <img src={mediaUrl(form.shop_banner_image)} alt="" className="w-24 aspect-video object-cover bg-muted" data-testid="shop-banner-preview" />
+                    ) : (
+                      <div className="w-24 aspect-video bg-muted border border-dashed border-border" />
+                    )}
+                    <div className="flex-1 space-y-2">
+                      <Input data-testid="shop-banner-image-url" placeholder="Billede-URL" value={form.shop_banner_image || ""} onChange={set("shop_banner_image")} className="rounded-sm h-9 text-sm" />
+                      <div className="flex gap-2">
+                        <Button type="button" variant="outline" size="sm" data-testid="shop-banner-upload" onClick={() => bannerRef.current?.click()} className="rounded-sm">Upload</Button>
+                        {form.shop_banner_image && <Button type="button" variant="ghost" size="sm" onClick={() => setForm((f) => ({ ...f, shop_banner_image: "" }))}>Fjern</Button>}
+                      </div>
+                    </div>
+                    <input ref={bannerRef} type="file" accept="image/*" className="hidden" onChange={(e) => uploadImage(e.target.files?.[0], "shop_banner_image")} />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <Label>Overskrift</Label>
+                    <Input data-testid="shop-banner-heading" value={form.shop_banner_heading || ""} onChange={set("shop_banner_heading")} className="mt-1.5 rounded-sm" />
+                  </div>
+                  <div>
+                    <Label>Tekst</Label>
+                    <Input data-testid="shop-banner-text" value={form.shop_banner_text || ""} onChange={set("shop_banner_text")} className="mt-1.5 rounded-sm" />
+                  </div>
+                  <div>
+                    <Label>Knaptekst (valgfri)</Label>
+                    <Input data-testid="shop-banner-button-text" value={form.shop_banner_button_text || ""} onChange={set("shop_banner_button_text")} className="mt-1.5 rounded-sm" />
+                  </div>
+                  <div>
+                    <Label>Knap-link</Label>
+                    <Input data-testid="shop-banner-button-url" value={form.shop_banner_button_url || ""} onChange={set("shop_banner_button_url")} className="mt-1.5 rounded-sm" />
+                  </div>
+                </div>
+              </div>
+            )}
             <div className="flex items-center justify-between">
               <div>
                 <Label>Søgefunktion</Label>

@@ -1,0 +1,70 @@
+{
+  "summary": "Tested iteration-7 features: shop banner (settings) and cross-sell (related_ids). Backend cross-sell works end-to-end (persist, enrich, active-only filter). Backend shop-banner is BROKEN — banner fields cannot be saved because SettingsIn Pydantic model omits them. Frontend has TWO critical gaps: Shop.jsx does not render the banner, and ProductForm.jsx has no UI selector for related products. 6/7 pytest passed; the failing test proves the SettingsIn bug (PUT accepts shop_banner_enabled=true but subsequent GET returns false).",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "PUT /api/admin/settings",
+        "issue": "SettingsIn Pydantic model (server.py lines 290-317) is missing ALL shop_banner_* fields (shop_banner_enabled, shop_banner_image, shop_banner_heading, shop_banner_text, shop_banner_button_text, shop_banner_button_url). Pydantic V2 drops unknown fields, so admin_update_settings does doc = payload.model_dump() and $set overwrites Mongo with defaults — banner settings can NEVER be persisted. Confirmed by failing test test_banner_update_persists: PUT with shop_banner_enabled=true, subsequent GET /api/settings/public still returns shop_banner_enabled=false and empty banner fields.",
+        "priority": "CRITICAL"
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "Shop.jsx (/app/frontend/src/pages/store/Shop.jsx)",
+        "issue": "File contains ZERO references to shop_banner / banner. The storefront /shop page does NOT render the configured banner at all. The review request claims a banner is rendered when shop_banner_enabled=true, but no such code exists.",
+        "selector": "shop-banner (missing)",
+        "priority": "CRITICAL"
+      },
+      {
+        "component": "ProductForm.jsx (/app/frontend/src/pages/admin/ProductForm.jsx)",
+        "issue": "related_ids is only in EMPTY state (line 13) and load hydration (line 36) but there is NO UI element (multi-select, picker, tag input, etc.) for the admin to add/remove related products. Admin cannot associate cross-sell products via UI — only via direct API PUT. Missing data-testids for related-products selector.",
+        "selector": "related-products-picker (missing)",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Admin sets shop banner → /shop displays banner",
+        "issue": "Broken at TWO layers: (1) backend PUT silently drops banner fields (SettingsIn bug); (2) even if fixed, Shop.jsx has no banner rendering block. End-to-end flow completely non-functional.",
+        "affected_selectors": ["shop-banner-enabled", "shop-banner"]
+      },
+      {
+        "flow": "Admin picks related products on product edit → /shop/<slug> shows related-section",
+        "issue": "Backend API correctly stores/returns related products (verified: enrich, active-only filter, cleanup). But ProductForm UI provides no way to set related_ids. related-section renders correctly on ProductPage when related array is non-empty (verified in code line 137).",
+        "affected_selectors": ["related-products-picker (missing in ProductForm)"]
+      }
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter7_banner_crosssell.py",
+    "/app/test_reports/pytest/iter7.xml"
+  ],
+  "action_items": [
+    "FIX BACKEND: Add shop_banner_enabled: bool = False, shop_banner_image: str = '', shop_banner_heading: str = '', shop_banner_text: str = '', shop_banner_button_text: str = '', shop_banner_button_url: str = '/shop' to SettingsIn class in /app/backend/server.py (~line 290-317). After that PUT /api/admin/settings will actually persist banner fields.",
+    "ADD FRONTEND BANNER: In /app/frontend/src/pages/store/Shop.jsx, fetch settings.shop_banner_enabled and render a banner block (image + heading + text + button linking to shop_banner_button_url) with data-testid='shop-banner' at the top of the page when enabled.",
+    "ADD FRONTEND CROSS-SELL PICKER: In /app/frontend/src/pages/admin/ProductForm.jsx, add a multi-select / product picker UI bound to form.related_ids (list of product IDs). Load the product list via GET /api/admin/products and allow admin to add/remove entries. Add data-testid='related-products-picker' and per-row testids.",
+    "Re-run /app/backend/tests/test_iter7_banner_crosssell.py after fixes to confirm all 7 pass."
+  ],
+  "critical_code_review_comments": [
+    "server.py SettingsIn: schema drift vs. DEFAULT_SETTINGS. DEFAULT_SETTINGS has 6 shop_banner_* keys; SettingsIn model has 0. Any field added to DEFAULT_SETTINGS/public_settings must also be added to SettingsIn or PUT will silently ignore it. Consider using a single Pydantic model or model_config = ConfigDict(extra='allow') as a defensive fix, though explicit fields are preferred.",
+    "ProductForm.jsx: dead state — related_ids initialized/loaded but never editable or submitted from any UI control. This is a half-implemented feature.",
+    "Shop.jsx: banner feature entirely absent from storefront despite backend + admin UI + review-request claim. Feature was likely spec'd but not implemented on the storefront."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter7_banner_crosssell.py (new)"
+  ],
+  "success_rate": {
+    "backend": "86% (6/7 pytest — 1 failure is the banner-persist bug)",
+    "frontend": "n/a — Playwright skipped because underlying features are missing/broken in code"
+  },
+  "test_credentials": "Admin akarimabad@gmail.com / DariusMoon2026! (loaded from /app/backend/.env, no /app/memory/test_credentials.md present)",
+  "seed_data_creation": "None. Test uses first 3 existing seeded products; test_related_cleanup restores related_ids=[] on target product. Banner test attempted to set values but SettingsIn drops them, so no state leaks. test_banner_disable_cleanup explicitly resets banner to disabled/empty.",
+  "retest_needed": true,
+  "main_agent_can_self_test": false,
+  "context_for_next_testing_agent": "Iteration 7 uncovered 3 critical gaps between spec and implementation: (1) SettingsIn missing shop_banner_* fields — one-line backend fix; (2) Shop.jsx missing banner renderer; (3) ProductForm.jsx missing related-products picker UI. Backend cross-sell API (GET /api/products/{slug} enriches 'related' with active-only products, empty array when no related_ids) is solid — do not re-verify. Note: review request mentions '/api/store/products/ecommerce-platform-450' but actual route is '/api/products/{slug}' (no /store prefix); product slug 'ecommerce-platform-450' likely doesn't exist — use any existing seeded product slug. Test file: /app/backend/tests/test_iter7_banner_crosssell.py. Run with REACT_APP_BACKEND_URL env + '-o addopts=' to disable xdist.",
+  "rca of the issue": "SHOP BANNER RCA: server.py defines DEFAULT_SETTINGS with shop_banner_* fields (lines 281-286) and public_settings endpoint exposes them (lines 357-362), but the SettingsIn Pydantic model used by PUT /api/admin/settings (lines 290-317) omits them. In admin_update_settings, doc = payload.model_dump() produces a dict without shop_banner_* keys, then $set overwrites the Mongo document — effectively resetting banner fields to DEFAULT_SETTINGS defaults on every save. Repro: (a) POST /api/auth/login as admin; (b) GET /api/admin/settings, add shop_banner_enabled=true, PUT to /api/admin/settings; (c) GET /api/settings/public → shop_banner_enabled still false. Fix: extend SettingsIn with the 6 shop_banner_* fields matching DEFAULT_SETTINGS. FRONTEND BANNER RCA: Shop.jsx never queries or renders the banner — add a top-of-page conditional block. CROSS-SELL UI RCA: ProductForm.jsx holds related_ids in state and submits it, but has no editing widget — add a searchable multi-select of products."
+}

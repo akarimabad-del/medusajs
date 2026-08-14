@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { Minus, Plus, ShoppingBag, ArrowLeft } from "@phosphor-icons/react";
 import { api, dkk, mediaUrl } from "@/lib/api";
 import { useCart } from "@/store/CartContext";
+import ProductCard from "@/components/store/ProductCard";
 import { toast } from "sonner";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -12,6 +13,7 @@ export default function ProductPage() {
   const { add } = useCart();
   const [product, setProduct] = useState(null);
   const [notFound, setNotFound] = useState(false);
+  const [related, setRelated] = useState([]);
   const [qty, setQty] = useState(1);
   const [img, setImg] = useState(0);
 
@@ -20,7 +22,19 @@ export default function ProductPage() {
     setNotFound(false);
     setQty(1);
     setImg(0);
-    api.get(`/products/${slug}`).then((r) => setProduct(r.data)).catch(() => setNotFound(true));
+    setRelated([]);
+    api.get(`/products/${slug}`)
+      .then((r) => {
+        setProduct(r.data);
+        if (r.data.related?.length) {
+          setRelated(r.data.related);
+        } else if (r.data.category) {
+          api.get("/products", { params: { category: r.data.category } })
+            .then((res) => setRelated(res.data.filter((x) => x.id !== r.data.id).slice(0, 4)))
+            .catch(() => {});
+        }
+      })
+      .catch(() => setNotFound(true));
   }, [slug]);
 
   if (notFound) {
@@ -118,6 +132,15 @@ export default function ProductPage() {
           </div>
         </motion.div>
       </div>
+
+      {related.length > 0 && (
+        <section className="mt-20 border-t border-border pt-12" data-testid="related-section">
+          <h2 className="font-serif text-2xl sm:text-3xl tracking-tight mb-8">Købes ofte sammen med</h2>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
+            {related.map((p, i) => <ProductCard key={p.id} product={p} index={i} />)}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

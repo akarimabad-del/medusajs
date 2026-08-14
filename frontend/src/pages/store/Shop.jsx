@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { MagnifyingGlass, X } from "@phosphor-icons/react";
 import { api } from "@/lib/api";
+import { mediaUrl } from "@/lib/api";
 import ProductCard from "@/components/store/ProductCard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -18,6 +19,48 @@ const COLS = {
   "3": "sm:grid-cols-2 lg:grid-cols-3",
   "4": "sm:grid-cols-2 lg:grid-cols-4",
 };
+
+function ShopBanner({ settings }) {
+  const hasImage = !!settings.shop_banner_image;
+  return (
+    <section
+      data-testid="shop-banner"
+      className={`relative overflow-hidden mb-14 ${hasImage ? "text-white" : "bg-accent"}`}
+    >
+      {hasImage && (
+        <>
+          <img src={mediaUrl(settings.shop_banner_image)} alt="" className="absolute inset-0 w-full h-full object-cover" />
+          <div className="absolute inset-0 bg-black/45" />
+        </>
+      )}
+      <div className="relative px-8 py-16 sm:px-14 sm:py-20 max-w-2xl">
+        {settings.shop_banner_heading && (
+          <h2 data-testid="shop-banner-heading" className="font-serif text-3xl sm:text-4xl tracking-tighter font-light mb-3">
+            {settings.shop_banner_heading}
+          </h2>
+        )}
+        {settings.shop_banner_text && (
+          <p data-testid="shop-banner-text" className={`text-sm sm:text-base leading-relaxed ${hasImage ? "text-white/85" : "text-muted-foreground"}`}>
+            {settings.shop_banner_text}
+          </p>
+        )}
+        {settings.shop_banner_button_text && (
+          <Link
+            to={settings.shop_banner_button_url || "/shop"}
+            data-testid="shop-banner-button"
+            className={`inline-block mt-6 px-6 py-2.5 text-sm tracking-wide transition-colors ${
+              hasImage
+                ? "bg-white text-stone-900 hover:bg-white/90"
+                : "bg-primary text-primary-foreground hover:opacity-90"
+            }`}
+          >
+            {settings.shop_banner_button_text}
+          </Link>
+        )}
+      </div>
+    </section>
+  );
+}
 
 export default function Shop() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -50,101 +93,104 @@ export default function Shop() {
   const colsClass = COLS[settings?.shop_columns || "4"] || COLS["4"];
 
   return (
-    <div className="max-w-7xl mx-auto px-6 lg:px-12 py-16" data-testid="shop-page">
-      <p className="text-xs tracking-[0.2em] uppercase font-semibold text-primary mb-2">Sortiment</p>
-      <h1 className="font-serif text-4xl sm:text-5xl tracking-tighter font-light mb-4">{heading}</h1>
-      {settings?.shop_intro && (
-        <p className="text-muted-foreground leading-relaxed max-w-2xl mb-10" data-testid="shop-intro">{settings.shop_intro}</p>
-      )}
-
-      <div className="flex flex-col md:flex-row md:items-center gap-4 mb-8 mt-8">
-        {settings?.shop_show_search !== false && (
-          <div className="relative md:w-80">
-            <MagnifyingGlass weight="light" className="w-4.5 h-4.5 w-[18px] h-[18px] absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="text"
-              data-testid="shop-search"
-              placeholder="Søg efter produkter…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              className="w-full border border-border bg-white pl-10 pr-9 py-2.5 text-sm outline-none focus:border-foreground transition-colors"
-            />
-            {query && (
-              <button data-testid="shop-search-clear" onClick={() => setQuery("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" aria-label="Ryd søgning">
-                <X weight="light" className="w-4 h-4" />
-              </button>
-            )}
-          </div>
+    <div data-testid="shop-page">
+      {settings?.shop_banner_enabled && <ShopBanner settings={settings} />}
+      <div className="max-w-7xl mx-auto px-6 lg:px-12 py-16">
+        <p className="text-xs tracking-[0.2em] uppercase font-semibold text-primary mb-2">Sortiment</p>
+        <h1 className="font-serif text-4xl sm:text-5xl tracking-tighter font-light mb-4">{heading}</h1>
+        {settings?.shop_intro && (
+          <p className="text-muted-foreground leading-relaxed max-w-2xl mb-10" data-testid="shop-intro">{settings.shop_intro}</p>
         )}
-        <div className="flex-1" />
-        {settings?.shop_show_sort !== false && (
-          <Select value={sort} onValueChange={setSort}>
-            <SelectTrigger data-testid="shop-sort" className="w-56 rounded-sm bg-white">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="newest">Nyeste først</SelectItem>
-              <SelectItem value="price_asc">Pris: lav til høj</SelectItem>
-              <SelectItem value="price_desc">Pris: høj til lav</SelectItem>
-              <SelectItem value="name">Navn A-Å</SelectItem>
-            </SelectContent>
-          </Select>
-        )}
-      </div>
 
-      {settings?.shop_show_filters !== false && categories.length > 0 && (
-        <div className="flex flex-wrap gap-2 mb-10" data-testid="category-filters">
-          <button
-            data-testid="filter-all"
-            onClick={() => setSearchParams({})}
-            className={`px-4 py-2 text-sm border transition-colors ${!category ? "bg-primary text-primary-foreground border-primary" : "border-border hover:bg-accent"}`}
-          >
-            Alle
-          </button>
-          {categories.map((c) => (
-            <button
-              key={c.id}
-              data-testid={`filter-${c.slug}`}
-              onClick={() => setSearchParams({ kategori: c.slug })}
-              className={`px-4 py-2 text-sm border transition-colors ${category === c.slug ? "bg-primary text-primary-foreground border-primary" : "border-border hover:bg-accent"}`}
-            >
-              {c.name}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {sorted === null ? (
-        <div className={`grid grid-cols-2 ${colsClass} gap-6 lg:gap-8`}>
-          {[1, 2, 3, 4].map((i) => <Skeleton key={i} className="aspect-[4/5] w-full" />)}
-        </div>
-      ) : sorted.length === 0 ? (
-        <div className="text-center py-24" data-testid="empty-products">
-          {query ? (
-            <>
-              <p className="font-serif text-2xl mb-2">Ingen produkter matchede "{query}"</p>
-              <p className="text-muted-foreground text-sm">Prøv et andet søgeord, eller se hele sortimentet.</p>
-              <button data-testid="clear-search-empty" onClick={() => setQuery("")} className="mt-6 text-sm underline underline-offset-4 hover:text-foreground text-muted-foreground">
-                Ryd søgning
-              </button>
-            </>
-          ) : (
-            <>
-              <p className="font-serif text-2xl mb-2">Ingen produkter her endnu</p>
-              <p className="text-muted-foreground text-sm">Kom snart tilbage – vi tilføjer løbende nye varer.</p>
-            </>
+        <div className="flex flex-col md:flex-row md:items-center gap-4 mb-8 mt-8">
+          {settings?.shop_show_search !== false && (
+            <div className="relative md:w-80">
+              <MagnifyingGlass weight="light" className="w-[18px] h-[18px] absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <input
+                type="text"
+                data-testid="shop-search"
+                placeholder="Søg efter produkter…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                className="w-full border border-border bg-white pl-10 pr-9 py-2.5 text-sm outline-none focus:border-foreground transition-colors"
+              />
+              {query && (
+                <button data-testid="shop-search-clear" onClick={() => setQuery("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" aria-label="Ryd søgning">
+                  <X weight="light" className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          )}
+          <div className="flex-1" />
+          {settings?.shop_show_sort !== false && (
+            <Select value={sort} onValueChange={setSort}>
+              <SelectTrigger data-testid="shop-sort" className="w-56 rounded-sm bg-white">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="newest">Nyeste først</SelectItem>
+                <SelectItem value="price_asc">Pris: lav til høj</SelectItem>
+                <SelectItem value="price_desc">Pris: høj til lav</SelectItem>
+                <SelectItem value="name">Navn A-Å</SelectItem>
+              </SelectContent>
+            </Select>
           )}
         </div>
-      ) : (
-        <>
-          <p className="text-xs text-muted-foreground mb-6" data-testid="shop-result-count">
-            {sorted.length} {sorted.length === 1 ? "produkt" : "produkter"}{query && ` for "${query}"`}{category && ` i ${categories.find((c) => c.slug === category)?.name || category}`}
-          </p>
-          <div className={`grid grid-cols-2 ${colsClass} gap-6 lg:gap-8`}>
-            {sorted.map((p, i) => <ProductCard key={p.id} product={p} index={i} />)}
+
+        {settings?.shop_show_filters !== false && categories.length > 0 && (
+          <div className="flex flex-wrap gap-2 mb-10" data-testid="category-filters">
+            <button
+              data-testid="filter-all"
+              onClick={() => setSearchParams({})}
+              className={`px-4 py-2 text-sm border transition-colors ${!category ? "bg-primary text-primary-foreground border-primary" : "border-border hover:bg-accent"}`}
+            >
+              Alle
+            </button>
+            {categories.map((c) => (
+              <button
+                key={c.id}
+                data-testid={`filter-${c.slug}`}
+                onClick={() => setSearchParams({ kategori: c.slug })}
+                className={`px-4 py-2 text-sm border transition-colors ${category === c.slug ? "bg-primary text-primary-foreground border-primary" : "border-border hover:bg-accent"}`}
+              >
+                {c.name}
+              </button>
+            ))}
           </div>
-        </>
-      )}
+        )}
+
+        {sorted === null ? (
+          <div className={`grid grid-cols-2 ${colsClass} gap-6 lg:gap-8`}>
+            {[1, 2, 3, 4].map((i) => <Skeleton key={i} className="aspect-[4/5] w-full" />)}
+          </div>
+        ) : sorted.length === 0 ? (
+          <div className="text-center py-24" data-testid="empty-products">
+            {query ? (
+              <>
+                <p className="font-serif text-2xl mb-2">Ingen produkter matchede "{query}"</p>
+                <p className="text-muted-foreground text-sm">Prøv et andet søgeord, eller se hele sortimentet.</p>
+                <button data-testid="clear-search-empty" onClick={() => setQuery("")} className="mt-6 text-sm underline underline-offset-4 hover:text-foreground text-muted-foreground">
+                  Ryd søgning
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="font-serif text-2xl mb-2">Ingen produkter her endnu</p>
+                <p className="text-muted-foreground text-sm">Kom snart tilbage – vi tilføjer løbende nye varer.</p>
+              </>
+            )}
+          </div>
+        ) : (
+          <>
+            <p className="text-xs text-muted-foreground mb-6" data-testid="shop-result-count">
+              {sorted.length} {sorted.length === 1 ? "produkt" : "produkter"}{query && ` for "${query}"`}{category && ` i ${categories.find((c) => c.slug === category)?.name || category}`}
+            </p>
+            <div className={`grid grid-cols-2 ${colsClass} gap-6 lg:gap-8`}>
+              {sorted.map((p, i) => <ProductCard key={p.id} product={p} index={i} />)}
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }
