@@ -180,7 +180,7 @@ def test_page_crud(s, auth):
 
 # ---------- Checkout expects 503 (QuickPay not configured) ----------
 
-def test_checkout_503_without_quickpay(s):
+def test_checkout_400_without_quickpay(s):
     products = s.get(f"{API}/products").json()
     pid = products[0]["id"]
     payload = {
@@ -188,7 +188,7 @@ def test_checkout_503_without_quickpay(s):
         "items": [{"product_id": pid, "quantity": 1}],
     }
     r = s.post(f"{API}/checkout", json=payload)
-    assert r.status_code == 503
+    assert r.status_code == 400
     assert "QuickPay" in r.json().get("detail", "")
 
 

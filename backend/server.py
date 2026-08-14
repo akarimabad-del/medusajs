@@ -255,6 +255,10 @@ DEFAULT_SETTINGS = {
     "contact_email": "akarimabad@gmail.com",
     "shipping_price": 49.0,
     "free_shipping_over": 499.0,
+    "shipping_home_enabled": True,
+    "shipping_home_price": 69.0,
+    "shipping_pakkeshop_enabled": True,
+    "shipping_pakkeshop_price": 49.0,
     "announcement": "",
     "logo_url": "",
     "favicon_url": "",
@@ -269,6 +273,8 @@ DEFAULT_SETTINGS = {
     "contact_city": "",
     "contact_cvr": "",
     "logo_height": 32,
+    "site_title": "",
+    "payment_badges": [],
     "footer_text": "Kuraterede produkter til dit hjem. Kvalitet frem for kvantitet.",
     "footer_bottom": "© {year} {shop_navn} · Betaling via QuickPay",
     "courses_enabled": False,
@@ -292,6 +298,10 @@ class SettingsIn(BaseModel):
     contact_email: str = ""
     shipping_price: float = 49.0
     free_shipping_over: float = 499.0
+    shipping_home_enabled: bool = True
+    shipping_home_price: float = 69.0
+    shipping_pakkeshop_enabled: bool = True
+    shipping_pakkeshop_price: float = 49.0
     announcement: str = ""
     logo_url: str = ""
     favicon_url: str = ""
@@ -306,6 +316,8 @@ class SettingsIn(BaseModel):
     contact_city: str = ""
     contact_cvr: str = ""
     logo_height: int = 32
+    site_title: str = ""
+    payment_badges: List[str] = []
     footer_text: str = ""
     footer_bottom: str = ""
     courses_enabled: bool = False
@@ -337,6 +349,10 @@ async def public_settings():
         "contact_email": s.get("contact_email", ""),
         "shipping_price": s.get("shipping_price", 49.0),
         "free_shipping_over": s.get("free_shipping_over", 499.0),
+        "shipping_home_enabled": bool(s.get("shipping_home_enabled", True)),
+        "shipping_home_price": s.get("shipping_home_price", 69.0),
+        "shipping_pakkeshop_enabled": bool(s.get("shipping_pakkeshop_enabled", True)),
+        "shipping_pakkeshop_price": s.get("shipping_pakkeshop_price", 49.0),
         "announcement": s.get("announcement", ""),
         "logo_url": s.get("logo_url", ""),
         "favicon_url": s.get("favicon_url", ""),
@@ -351,6 +367,8 @@ async def public_settings():
         "contact_city": s.get("contact_city", ""),
         "contact_cvr": s.get("contact_cvr", ""),
         "logo_height": s.get("logo_height", 32),
+        "site_title": s.get("site_title", ""),
+        "payment_badges": s.get("payment_badges", []),
         "footer_text": s.get("footer_text", ""),
         "footer_bottom": s.get("footer_bottom", ""),
         "courses_enabled": bool(s.get("courses_enabled", False)),
@@ -460,6 +478,17 @@ async def qp_request(method: str, path: str, body=None):
     return r.json()
 
 
+async def next_order_number():
+    last = await db.orders.find_one({"order_number": {"$regex": "^DM-"}}, sort=[("order_number", -1)])
+    n = 1001
+    if last:
+        try:
+            n = int(str(last.get("order_number", ""))[3:]) + 1
+        except ValueError:
+            pass
+    return f"DM-{n}"
+
+
 @api.post("/checkout")
 async def create_checkout(payload: CheckoutIn):
     items = []
@@ -480,12 +509,24 @@ async def create_checkout(payload: CheckoutIn):
         discount = calc_discount(dc, subtotal)
 
     settings = await get_settings()
-    free_over = settings.get("free_shipping_over", 499.0)
-    shipping = 0.0 if (subtotal - discount) >= free_over else settings.get("shipping_price", 49.0)
-    total = subtotal - discount + shipping
+    method = payload.shipping_method
+    if method not in ("home", "pakkeshop"):
+        raise HTTPException(400, "Ukendt leveringsmetode")
+    if method == "pakkeshop" and not settings.get("shipping_pakkeshop_enabled", True):
+        raise HTTPException(400, "Pakkeshop-levering er ikke tilgængelig")
+    if method == "home" and not settings.get("shipping_home_enabled", True):
+        raise HTTPException(400, "Hjemmelevering er ikke tilgængelig")
+    if method == "pakkeshop" and not payload.pakkeshop:
+        raise HTTPException(400, "Vælg en pakkeshop")
+    discounted = subtotal - discount
+    if method == "pakkeshop":
+        free_over = settings.get("free_shipping_over", 499.0)
+        shipping = 0.0 if discounted >= free_over else settings.get("shipping_pakkeshop_price", 49.0)
+    else:
+        shipping = settings.get("shipping_home_price", 69.0)
+    total = discounted + shipping
 
-    count = await db.orders.count_documents({})
-    order_number = f"DM-{1001 + count}"
+    order_number = await next_order_number()
     order = {
         "id": new_id(),
         "order_number": order_number,
@@ -524,18 +565,18 @@ async def create_checkout(payload: CheckoutIn):
 
     payment = await qp_request("POST", "/payments", {"order_id": order_number, "currency": "DKK"})
     payment_id = payment["id"]
-    link = await qp_request(
-        "PUT",
-        f"/payments/{payment_id}/link",
-        {
-            "amount": to_ore(total),
-            "language": "da",
-            "continue_url": f"{PUBLIC_URL}/tak/{order['id']}",
-            "cancel_url": f"{PUBLIC_URL}/checkout",
-            "callback_url": f"{PUBLIC_URL}/api/quickpay/callback",
-            "auto_capture": False,
-        },
-    )
+    link_body = {
+        "amount": to_ore(total),
+        "language": "da",
+        "continue_url": f"{PUBLIC_URL}/tak/{order['id']}",
+        "cancel_url": f"{PUBLIC_URL}/checkout",
+        "callback_url": f"{PUBLIC_URL}/api/quickpay/callback",
+        "auto_capture": False,
+    }
+    ints = await get_integrations()
+    if ints.get("viabill_enabled"):
+        link_body["payment_methods"] = "viabill,creditcard,mobilepay"
+    link = await qp_request("PUT", f"/payments/{payment_id}/link", link_body)
     await db.orders.update_one({"id": order["id"]}, {"$set": {"quickpay_id": payment_id}})
     return {"order_id": order["id"], "payment_url": link["url"]}
 
@@ -828,6 +869,7 @@ class IntegrationsIn(BaseModel):
     wc_secret: str = ""
     quickpay_api_key: str = ""
     quickpay_private_key: str = ""
+    viabill_enabled: bool = False
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_user: str = ""
@@ -846,6 +888,7 @@ async def admin_get_integrations(admin=Depends(get_admin)):
         "wc_configured": bool(doc.get("wc_url") and doc.get("wc_key") and doc.get("wc_secret")),
         "wc_url": doc.get("wc_url", ""),
         "quickpay_configured": bool(doc.get("quickpay_api_key") or QP_API_KEY),
+        "viabill_enabled": bool(doc.get("viabill_enabled", False)),
         "smtp_configured": bool(doc.get("smtp_host") and doc.get("smtp_from_email")),
         "smtp_host": doc.get("smtp_host", ""),
         "smtp_port": doc.get("smtp_port", 587),
@@ -869,6 +912,7 @@ async def admin_update_integrations(payload: IntegrationsIn, admin=Depends(get_a
         "wc_secret": payload.wc_secret or existing.get("wc_secret", ""),
         "quickpay_api_key": payload.quickpay_api_key or existing.get("quickpay_api_key", ""),
         "quickpay_private_key": payload.quickpay_private_key or existing.get("quickpay_private_key", ""),
+        "viabill_enabled": payload.viabill_enabled,
         "smtp_host": payload.smtp_host or existing.get("smtp_host", ""),
         "smtp_port": payload.smtp_port or existing.get("smtp_port", 587),
         "smtp_user": payload.smtp_user or existing.get("smtp_user", ""),
@@ -1560,10 +1604,10 @@ async def checkout_course(payload: CourseCheckoutIn):
             {"id": new_id(), "course_id": c["id"], "email": payload.customer.email.lower(), "token": token, "created_at": now_iso()}
         )
         return {"free": True, "access_url": f"/kursus/{c['slug']}?adgang={token}"}
-    count = await db.orders.count_documents({})
+    order_number = await next_order_number()
     order = {
         "id": new_id(),
-        "order_number": f"DM-{1001 + count}",
+        "order_number": order_number,
         "customer": payload.customer.model_dump(),
         "items": [{"product_id": "", "course_id": c["id"], "name": f"Kursus: {c['title']}", "price": c["price"], "quantity": 1}],
         "subtotal": c["price"],

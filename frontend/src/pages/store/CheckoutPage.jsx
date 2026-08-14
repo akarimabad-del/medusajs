@@ -53,9 +53,22 @@ export default function CheckoutPage() {
     api.get("/settings/public").then((r) => setSettings(r.data)).catch(() => {});
   }, []);
 
+  useEffect(() => {
+    if (!settings) return;
+    if (method === "home" && settings.shipping_home_enabled === false && settings.shipping_pakkeshop_enabled !== false) setMethod("pakkeshop");
+    if (method === "pakkeshop" && settings.shipping_pakkeshop_enabled === false && settings.shipping_home_enabled !== false) setMethod("home");
+  }, [settings]);
+
   const discountAmount = appliedDiscount?.discount || 0;
   const discountedSubtotal = Math.max(0, subtotal - discountAmount);
-  const shipping = settings ? (discountedSubtotal >= settings.free_shipping_over ? 0 : settings.shipping_price) : null;
+  const homeEnabled = settings?.shipping_home_enabled !== false;
+  const pakkeshopEnabled = settings?.shipping_pakkeshop_enabled !== false;
+  const freeOver = settings?.free_shipping_over ?? 499;
+  const shipping = !settings
+    ? null
+    : method === "pakkeshop"
+      ? discountedSubtotal >= freeOver ? 0 : (settings.shipping_pakkeshop_price ?? 49)
+      : (settings.shipping_home_price ?? 69);
   const total = shipping === null ? discountedSubtotal : discountedSubtotal + shipping;
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -128,25 +141,38 @@ export default function CheckoutPage() {
 
           <p className="text-xs tracking-[0.2em] uppercase font-semibold pt-4">Levering</p>
           <div className="grid sm:grid-cols-2 gap-4" data-testid="shipping-methods">
-            <button
-              type="button"
-              data-testid="shipping-home"
-              onClick={() => setMethod("home")}
-              className={`border p-5 text-left transition-colors ${method === "home" ? "border-primary bg-accent/50" : "border-border hover:bg-accent/30"}`}
-            >
-              <p className="font-medium text-sm flex items-center gap-2"><Truck weight="light" className="w-5 h-5" /> Hjemmelevering</p>
-              <p className="text-xs text-muted-foreground mt-1">Leveret til din adresse</p>
-            </button>
-            <button
-              type="button"
-              data-testid="shipping-pakkeshop"
-              onClick={() => setMethod("pakkeshop")}
-              className={`border p-5 text-left transition-colors ${method === "pakkeshop" ? "border-primary bg-accent/50" : "border-border hover:bg-accent/30"}`}
-            >
-              <p className="font-medium text-sm flex items-center gap-2"><MapPin weight="light" className="w-5 h-5" /> GLS Pakkeshop</p>
-              <p className="text-xs text-muted-foreground mt-1">Afhent i en pakkeshop nær dig</p>
-            </button>
+            {homeEnabled && (
+              <button
+                type="button"
+                data-testid="shipping-home"
+                onClick={() => setMethod("home")}
+                className={`border p-5 text-left transition-colors ${method === "home" ? "border-primary bg-accent/50" : "border-border hover:bg-accent/30"}`}
+              >
+                <p className="font-medium text-sm flex items-center gap-2"><Truck weight="light" className="w-5 h-5" /> Hjemmelevering</p>
+                <p className="text-xs text-muted-foreground mt-1">Leveret til din adresse · <span data-testid="shipping-home-price">{dkk(settings?.shipping_home_price ?? 69)}</span></p>
+              </button>
+            )}
+            {pakkeshopEnabled && (
+              <button
+                type="button"
+                data-testid="shipping-pakkeshop"
+                onClick={() => setMethod("pakkeshop")}
+                className={`border p-5 text-left transition-colors ${method === "pakkeshop" ? "border-primary bg-accent/50" : "border-border hover:bg-accent/30"}`}
+              >
+                <p className="font-medium text-sm flex items-center gap-2"><MapPin weight="light" className="w-5 h-5" /> GLS Pakkeshop</p>
+                <p className="text-xs text-muted-foreground mt-1" data-testid="shipping-pakkeshop-price">
+                  {discountedSubtotal >= freeOver
+                    ? "Gratis"
+                    : `${dkk(settings?.shipping_pakkeshop_price ?? 49)} · Gratis ved køb over ${dkk(freeOver)}`}
+                </p>
+              </button>
+            )}
           </div>
+          {pakkeshopEnabled && discountedSubtotal < freeOver && (
+            <p className="text-xs text-muted-foreground mt-3" data-testid="free-shipping-hint">
+              Køb for {dkk(freeOver - discountedSubtotal)} mere, og få gratis pakkeshop-levering
+            </p>
+          )}
 
           {method === "pakkeshop" && (
             <div className="space-y-4" data-testid="pakkeshop-picker">

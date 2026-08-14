@@ -101,6 +101,16 @@
 - **Docker fix 14-08-2026 (senere):** frontend/Dockerfile gjort robust mod manglende yarn.lock (`COPY package.json ./` + `yarn install` uden --frozen-lockfile), da yarn.lock er untracked i git og ikke kommer med via Save to Github
 - **Docker fix 14-08-2026 (pip):** emergentintegrations + litellm fjernet fra backend/requirements.txt — de var ubrugte i koden (intet import i server.py/tests) og gav dependency-konflikt ved Docker-build på brugerens Windows-PC. Backend verificeret oppe (200 på /api/settings/public) efter ændringen
 
+### Opdatering 14-08-2026 (aften): Fragtmuligheder, fanetitel, betalingsikoner, ViaBill
+- **Fragt**: To GLS-metoder — Pakkeshop (standard 49 kr.) + Hjemmelevering (standard 69 kr.), hver med prisfelt + til/fra-toggle under Indstillinger → Generelt → Fragtmuligheder. Pakkeshop gratis over gratis-grænsen (standard 499 kr., beregnes efter rabat) — kun pakkeshop, hjemmelevering koster altid. Server-side validering: 400 ved deaktiveret metode eller manglende pakkeshop-valg. Checkout viser pris på hver metode-knap + "køb for X mere"-hint (data-testids: shipping-home-price, shipping-pakkeshop-price, free-shipping-hint)
+- **Fanetitel**: site_title i settings (Indstillinger → Generelt); StoreLayout sætter document.title dynamisk (tom = shopnavn). index.html statisk titel ændret til "Darius Moon"
+- **Betalingsikoner**: payment_badges[] i settings; admin uploader/tilføjer kort-logoer under Indstillinger → Footer (upload eller URL, fjern med ×); vises centreret i footeren (data-testid="footer-payment-badges")
+- **ViaBill**: toggle under Indstillinger → Integrationer → QuickPay (viabill_enabled i integrations-doc). Når aktiv sendes payment_methods="viabill,creditcard,mobilepay" til QuickPay payment link. Kræver ViaBill-aftale + API-nøgle i QuickPay Manager (brugerens egen opgave)
+- **Bugfix**: ordrenumre bruger nu højeste eksisterende nummer (next_order_number) i stedet for count — ellers DuplicateKeyError når testordrer slettes. Rettet både i /checkout og /checkout-course
+- **Test-hygiejne**: test_webshop checkout-test opdateret 503→400 (bevidst adfærd); iter5 label-test rydder selv GLS-nøgler i Mongo først; iter5 teardown bruger asyncio.run (get_event_loop crashede efter asyncio.run i samme proces og efterlod TEST-nøgler → kædereaktion af fejl)
+- Test: 81/81 pytest grønne + Playwright-verificering af checkout-priser, admin-faner (Generelt/Footer/Integrationer) og fanetitel
+
+
 
 
 - **P0:** Bruger skal tilføje QUICKPAY_API_KEY + QUICKPAY_PRIVATE_KEY i /app/backend/.env (QuickPay Manager → Settings → Integration) + genstart backend — ellers virker betaling ikke

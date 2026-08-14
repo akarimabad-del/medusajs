@@ -27,13 +27,15 @@ export default function SettingsPage() {
   const [wcForm, setWcForm] = useState({ wc_url: "", wc_key: "", wc_secret: "" });
   const [wcStatus, setWcStatus] = useState(null);
   const [account, setAccount] = useState({ current_password: "", new_email: "", new_password: "" });
-  const [qpForm, setQpForm] = useState({ quickpay_api_key: "", quickpay_private_key: "" });
+  const [qpForm, setQpForm] = useState({ quickpay_api_key: "", quickpay_private_key: "", viabill_enabled: false });
   const [smtpForm, setSmtpForm] = useState({ smtp_host: "", smtp_port: 587, smtp_user: "", smtp_password: "", smtp_from_email: "", smtp_from_name: "" });
   const [smtpTestTo, setSmtpTestTo] = useState("");
+  const [badgeUrl, setBadgeUrl] = useState("");
   const [smtpTesting, setSmtpTesting] = useState(false);
   const logoRef = useRef(null);
   const faviconRef = useRef(null);
   const bannerRef = useRef(null);
+  const badgeRef = useRef(null);
 
   useEffect(() => {
     api.get("/admin/settings").then((r) => setForm(r.data)).catch(() => {});
@@ -73,6 +75,8 @@ export default function SettingsPage() {
         ...form,
         shipping_price: parseFloat(form.shipping_price) || 0,
         free_shipping_over: parseFloat(form.free_shipping_over) || 0,
+        shipping_home_price: parseFloat(form.shipping_home_price) || 0,
+        shipping_pakkeshop_price: parseFloat(form.shipping_pakkeshop_price) || 0,
         logo_height: parseInt(form.logo_height) || 32,
       });
       toast.success("Indstillinger gemt");
@@ -200,17 +204,40 @@ export default function SettingsPage() {
             <Input id="sname" data-testid="settings-shop-name" value={form.shop_name} onChange={set("shop_name")} className="mt-1.5 rounded-sm" />
           </div>
           <div>
+            <Label htmlFor="stitle">Fanetitel (browser-titel)</Label>
+            <Input id="stitle" data-testid="settings-site-title" value={form.site_title || ""} onChange={set("site_title")} placeholder={form.shop_name || "Darius Moon"} className="mt-1.5 rounded-sm" />
+            <p className="text-xs text-muted-foreground mt-1.5">Teksten der vises i browser-fanen. Tom = shopnavnet bruges.</p>
+          </div>
+          <div>
             <Label htmlFor="semail">Kontakt e-mail</Label>
             <Input id="semail" type="email" data-testid="settings-contact-email" value={form.contact_email} onChange={set("contact_email")} className="mt-1.5 rounded-sm" />
           </div>
-          <div className="grid grid-cols-2 gap-5">
-            <div>
-              <Label htmlFor="sship">Fragtpris (DKK)</Label>
-              <Input id="sship" type="number" step="0.01" min="0" data-testid="settings-shipping-price" value={form.shipping_price} onChange={set("shipping_price")} className="mt-1.5 rounded-sm" />
+          <div className="border border-border p-4 space-y-4" data-testid="shipping-settings">
+            <p className="text-sm font-medium">Fragtmuligheder (GLS)</p>
+            <div className="flex items-center justify-between gap-4 flex-wrap">
+              <div className="flex-1 min-w-[180px]">
+                <Label>GLS Pakkeshop</Label>
+                <p className="text-xs text-muted-foreground mt-0.5">Afhentning i pakkeshop — gratis over grænsen nedenfor</p>
+              </div>
+              <div className="w-28">
+                <Input type="number" step="0.01" min="0" data-testid="settings-pakkeshop-price" value={form.shipping_pakkeshop_price} onChange={set("shipping_pakkeshop_price")} className="rounded-sm" />
+              </div>
+              <Switch data-testid="settings-pakkeshop-enabled" checked={!!form.shipping_pakkeshop_enabled} onCheckedChange={(v) => setForm((f) => ({ ...f, shipping_pakkeshop_enabled: v }))} />
+            </div>
+            <div className="flex items-center justify-between gap-4 flex-wrap">
+              <div className="flex-1 min-w-[180px]">
+                <Label>Hjemmelevering</Label>
+                <p className="text-xs text-muted-foreground mt-0.5">GLS leverer direkte til kundens adresse</p>
+              </div>
+              <div className="w-28">
+                <Input type="number" step="0.01" min="0" data-testid="settings-home-price" value={form.shipping_home_price} onChange={set("shipping_home_price")} className="rounded-sm" />
+              </div>
+              <Switch data-testid="settings-home-enabled" checked={!!form.shipping_home_enabled} onCheckedChange={(v) => setForm((f) => ({ ...f, shipping_home_enabled: v }))} />
             </div>
             <div>
-              <Label htmlFor="sfree">Fri fragt over (DKK)</Label>
-              <Input id="sfree" type="number" step="0.01" min="0" data-testid="settings-free-shipping" value={form.free_shipping_over} onChange={set("free_shipping_over")} className="mt-1.5 rounded-sm" />
+              <Label htmlFor="sfree">Gratis pakkeshop-levering over (DKK)</Label>
+              <Input id="sfree" type="number" step="0.01" min="0" data-testid="settings-free-shipping" value={form.free_shipping_over} onChange={set("free_shipping_over")} className="mt-1.5 rounded-sm max-w-[200px]" />
+              <p className="text-xs text-muted-foreground mt-1">Gælder kun pakkeshop. Beregnes automatisk efter eventuel rabat.</p>
             </div>
           </div>
           <div>
@@ -339,6 +366,65 @@ export default function SettingsPage() {
             />
             <span className="text-sm text-muted-foreground">Footer-baggrundsfarve</span>
           </div>
+          <div>
+            <Label>Betalingsikoner i footeren</Label>
+            <p className="text-xs text-muted-foreground mt-0.5 mb-2">Upload logoer for dine betalingsmuligheder (fx Visa, Mastercard, Dankort, MobilePay, ViaBill)</p>
+            <div className="flex flex-wrap gap-3" data-testid="payment-badges-list">
+              {(form.payment_badges || []).map((src, i) => (
+                <div key={i} className="relative h-12 w-20 bg-muted border border-border group flex items-center justify-center p-1" data-testid={`badge-item-${i}`}>
+                  <img src={mediaUrl(src)} alt="" className="max-h-full max-w-full object-contain" />
+                  <button
+                    type="button"
+                    data-testid={`badge-remove-${i}`}
+                    onClick={() => setForm((f) => ({ ...f, payment_badges: f.payment_badges.filter((_, j) => j !== i) }))}
+                    className="absolute -top-2 -right-2 bg-destructive text-destructive-foreground rounded-full w-5 h-5 text-xs leading-none opacity-0 group-hover:opacity-100 transition-opacity"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+              <button type="button" data-testid="badge-upload" onClick={() => badgeRef.current?.click()} className="h-12 w-20 border border-dashed border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:border-foreground transition-colors text-xs">
+                Upload
+              </button>
+              <input
+                ref={badgeRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                data-testid="badge-upload-input"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  try {
+                    const data = new FormData();
+                    data.append("file", file);
+                    const r = await api.post("/admin/upload", data);
+                    setForm((f) => ({ ...f, payment_badges: [...(f.payment_badges || []), r.data.url] }));
+                    toast.success("Ikon uploadet — husk at gemme");
+                  } catch (err) {
+                    toast.error(formatApiError(err));
+                  }
+                  e.target.value = "";
+                }}
+              />
+            </div>
+            <div className="flex gap-2 mt-3">
+              <Input data-testid="badge-url-input" placeholder="…eller indsæt billede-URL" value={badgeUrl} onChange={(e) => setBadgeUrl(e.target.value)} className="rounded-sm" />
+              <Button
+                type="button"
+                variant="outline"
+                data-testid="badge-add-url"
+                onClick={() => {
+                  if (!badgeUrl.trim()) return;
+                  setForm((f) => ({ ...f, payment_badges: [...(f.payment_badges || []), badgeUrl.trim()] }));
+                  setBadgeUrl("");
+                }}
+                className="rounded-sm"
+              >
+                Tilføj
+              </Button>
+            </div>
+          </div>
           <div className="bg-muted p-4 text-xs text-muted-foreground rounded-sm leading-relaxed">
             <strong>Sådan redigerer du resten af footeren:</strong><br />
             · Footer-menuer (link-kolonner) redigeres under <strong>Menuer</strong> — vælg placering "Footer".<br />
@@ -462,6 +548,13 @@ export default function SettingsPage() {
               <div>
                 <Label>Private key</Label>
                 <Input type="password" data-testid="quickpay-private-key" placeholder={integrations?.quickpay_configured ? "(gemt — udfyld kun ved ændring)" : ""} value={qpForm.quickpay_private_key} onChange={(e) => setQpForm((f) => ({ ...f, quickpay_private_key: e.target.value }))} className="mt-1.5 rounded-sm" />
+              </div>
+              <div className="flex items-center justify-between gap-4 border border-border p-4">
+                <div className="flex-1">
+                  <Label>ViaBill (betal senere)</Label>
+                  <p className="text-xs text-muted-foreground mt-0.5">Tilføjer ViaBill i betalingsvinduet. Kræver en ViaBill-aftale — indsæt din ViaBill API-nøgle i QuickPay Manager.</p>
+                </div>
+                <Switch data-testid="viabill-enabled" checked={!!qpForm.viabill_enabled} onCheckedChange={(v) => setQpForm((f) => ({ ...f, viabill_enabled: v }))} />
               </div>
               <Button data-testid="quickpay-save" onClick={saveQp} className="rounded-sm">Gem QuickPay-nøgler</Button>
             </div>

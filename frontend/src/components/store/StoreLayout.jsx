@@ -46,6 +46,10 @@ export default function StoreLayout() {
     }
   }, [settings?.favicon_url]);
 
+  useEffect(() => {
+    if (settings) document.title = settings.site_title || settings.shop_name || "Darius Moon";
+  }, [settings?.site_title, settings?.shop_name]);
+
   const shopName = settings?.shop_name || "Darius Moon";
   const headerMenu = menus.find((m) => m.placements?.includes("header"));
   const mobileMenu = menus.find((m) => m.placements?.includes("mobile")) || headerMenu;
@@ -188,6 +192,13 @@ export default function StoreLayout() {
             </div>
           </div>
         </div>
+        {(settings?.payment_badges || []).length > 0 && (
+          <div className="max-w-7xl mx-auto px-6 lg:px-12 pb-6 flex flex-wrap items-center justify-center gap-4" data-testid="footer-payment-badges">
+            {settings.payment_badges.map((src, i) => (
+              <img key={i} src={mediaUrl(src)} alt="Betalingsmulighed" className="h-8 object-contain opacity-80" data-testid={`payment-badge-${i}`} />
+            ))}
+          </div>
+        )}
         <div className="border-t border-border py-4 text-center text-xs text-muted-foreground" data-testid="footer-bottom">
           {(settings?.footer_bottom || "© {year} {shop_navn} · Betaling via QuickPay").replace("{year}", String(new Date().getFullYear())).replace("{shop_navn}", shopName)}
         </div>

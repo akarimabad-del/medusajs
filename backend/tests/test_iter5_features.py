@@ -186,6 +186,21 @@ class TestLabel:
         o = _make_test_order(admin_session)
         if not o:
             pytest.skip("No orders in DB")
+        # Sørg for at GLS-nøgler er fjernet (PUT /admin/integrations kan ikke rydde felter), så endpointet skal svare 400
+        import asyncio
+        from motor.motor_asyncio import AsyncIOMotorClient
+
+        async def _clear_gls():
+            c = AsyncIOMotorClient(os.environ.get("MONGO_URL", "mongodb://localhost:27017"))
+            db = c[os.environ.get("DB_NAME", "test_database")]
+            await db.integrations.update_one(
+                {"id": "integrations"},
+                {"$unset": {"gls_app_id": "", "gls_public_key": "", "gls_secret_key": ""}},
+                upsert=True,
+            )
+            c.close()
+
+        asyncio.run(_clear_gls())
         r = admin_session.post(f"{BASE_URL}/api/admin/orders/{o['id']}/label", json={})
         # Should fail with 400 (no GLS keys) — not 500
         assert r.status_code in (400, 404, 502, 503), f"Expected client error, got {r.status_code}: {r.text}"
@@ -221,7 +236,7 @@ def teardown_module(module):
             await db.integrations.delete_one({"id": "integrations"})
             c.close()
 
-        asyncio.get_event_loop().run_until_complete(_wipe())
+        asyncio.run(_wipe())
         print("[cleanup] integrations doc deleted")
     except Exception as e:
         print(f"[cleanup] failed: {e}")
