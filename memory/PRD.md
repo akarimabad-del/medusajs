@@ -98,6 +98,8 @@
 
 ## Mangler / næste skridt
 - **Docker verificeret 14-08-2026 (senere):** backend/Dockerfile rettet — pip install bruger nu `--extra-index-url https://d33sy5i8bnduwe.cloudfront.net/simple/` (krævet for interne pakker emergentintegrations/litellm, ellers fejler Docker-bygget). docker-compose.yml (mongo+backend+frontend), nginx-proxy og DOCKER-LOKALT.md gennemgået og valideret mod nuværende kodebase (uploads ligger i MongoDB — ingen ekstra volumes nødvendige)
+- **Docker fix 14-08-2026 (senere):** frontend/Dockerfile gjort robust mod manglende yarn.lock (`COPY package.json ./` + `yarn install` uden --frozen-lockfile), da yarn.lock er untracked i git og ikke kommer med via Save to Github
+
 
 - **P0:** Bruger skal tilføje QUICKPAY_API_KEY + QUICKPAY_PRIVATE_KEY i /app/backend/.env (QuickPay Manager → Settings → Integration) + genstart backend — ellers virker betaling ikke
 - **P1:** E-mail-notifikation ved ny ordre/kontaktbesked (fx Resend)
