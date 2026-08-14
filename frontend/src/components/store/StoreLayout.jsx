@@ -188,8 +188,8 @@ export default function StoreLayout() {
             </div>
           </div>
         </div>
-        <div className="border-t border-border py-4 text-center text-xs text-muted-foreground">
-          © {new Date().getFullYear()} {shopName} · Betaling via QuickPay
+        <div className="border-t border-border py-4 text-center text-xs text-muted-foreground" data-testid="footer-bottom">
+          {(settings?.footer_bottom || "© {year} {shop_navn} · Betaling via QuickPay").replace("{year}", String(new Date().getFullYear())).replace("{shop_navn}", shopName)}
         </div>
       </footer>
     </div>

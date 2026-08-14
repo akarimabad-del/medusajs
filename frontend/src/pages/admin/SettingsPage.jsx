@@ -8,7 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 
-const TABS = ["Generelt", "Identitet", "Integrationer", "Konto"];
+const TABS = ["Generelt", "Identitet", "Footer", "Integrationer", "Konto"];
 
 const COLOR_FIELDS = [
   { key: "color_primary", label: "Primærfarve (knappe, links)" },
@@ -215,10 +215,6 @@ export default function SettingsPage() {
             <Label htmlFor="sann">Topbanner-tekst (valgfri)</Label>
             <Input id="sann" data-testid="settings-announcement" value={form.announcement} onChange={set("announcement")} className="mt-1.5 rounded-sm" />
           </div>
-          <div>
-            <Label htmlFor="sfoot">Footer-tekst</Label>
-            <Textarea id="sfoot" data-testid="settings-footer-text" rows={3} value={form.footer_text || ""} onChange={set("footer_text")} className="mt-1.5 rounded-sm" />
-          </div>
           <Button type="submit" data-testid="settings-save" className="rounded-sm">Gem indstillinger</Button>
         </form>
       )}
@@ -311,6 +307,42 @@ export default function SettingsPage() {
             <p className="text-xs text-muted-foreground mt-2">Vises i footeren og på kontaktsiden.</p>
           </div>
           <Button type="submit" data-testid="identity-save" className="rounded-sm">Gem identitet</Button>
+        </form>
+      )}
+
+      {tab === "Footer" && (
+        <form onSubmit={saveSettings} className="bg-card border border-border p-6 space-y-5" data-testid="footer-form">
+          <div>
+            <Label htmlFor="sfoot">Footer-tekst (vises under logoet)</Label>
+            <Textarea id="sfoot" data-testid="settings-footer-text" rows={3} value={form.footer_text || ""} onChange={set("footer_text")} className="mt-1.5 rounded-sm" />
+          </div>
+          <div>
+            <Label htmlFor="fbottom">Nederste linje</Label>
+            <Input id="fbottom" data-testid="footer-bottom-input" value={form.footer_bottom || ""} onChange={set("footer_bottom")} placeholder="© {year} {shop_navn} · Alle rettigheder forbeholdes" className="mt-1.5 rounded-sm" />
+            <p className="text-xs text-muted-foreground mt-1.5">Skriv {"{year}"} og {"{shop_navn}"} — de erstattes automatisk med årstal og shopnavn.</p>
+          </div>
+          <div className="flex items-center gap-3">
+            <input
+              type="color"
+              data-testid="footer-color-picker"
+              value={form.color_footer || "#FFFFFF"}
+              onChange={(e) => setForm((f) => ({ ...f, color_footer: e.target.value }))}
+              className="w-10 h-10 border border-border cursor-pointer bg-transparent"
+            />
+            <Input
+              data-testid="footer-color-input"
+              value={form.color_footer || ""}
+              onChange={(e) => setForm((f) => ({ ...f, color_footer: e.target.value }))}
+              className="w-28 rounded-sm font-mono text-sm"
+            />
+            <span className="text-sm text-muted-foreground">Footer-baggrundsfarve</span>
+          </div>
+          <div className="bg-muted p-4 text-xs text-muted-foreground rounded-sm leading-relaxed">
+            <strong>Sådan redigerer du resten af footeren:</strong><br />
+            · Footer-menuer (link-kolonner) redigeres under <strong>Menuer</strong> — vælg placering "Footer".<br />
+            · Kontaktoplysninger (e-mail, telefon, adresse, CVR) redigeres under fanen <strong>Identitet</strong>.
+          </div>
+          <Button type="submit" data-testid="footer-save" className="rounded-sm">Gem footer</Button>
         </form>
       )}
 

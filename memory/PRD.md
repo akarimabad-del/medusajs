@@ -76,7 +76,11 @@
 - **Logo-størrelse** (px) i Identitet + **footer-tekst** redigerbar i Generelt
 - **Kursusmodul** (aktiveres under /admin/kurser): kurser med sektioner/lektioner, YouTube-videoer, fildeling, pris (0=gratis med det samme adgang; >0 via QuickPay), adgangs-tokens (enrollments), kommentarer fra kursister til admin (kun admin ser dem). Storefront: /kurser + /kursus/:slug. Takkesiden viser kursus-links efter køb
 - Fix undervejs: server.py-hale var blevet duplikeret/korrumperet under store edits — ryddet op og genverificeret (syntaks + alle flows)
-- Test: 15/15 backend + 100% frontend (iteration_6). Testagent fixte manglende Textarea-import i SettingsPage (verificeret permanent). Minor fixes efterfølgende: checkout-course 400 i stedet for 503, e-mail-validering på kursus-kommentarer, ingen dublet-enrollments ved gratis kurser, DialogDescription på blok-picker (a11y)- docker-compose.yml i rod: mongo (volume mongo_data) + backend (uvicorn :8001) + frontend (node build → nginx :3000 med /api-proxy til backend)
+- Test: 15/15 backend + 100% frontend (iteration_6). Testagent fixte manglende Textarea-import i SettingsPage (verificeret permanent). Minor fixes efterfølgende: checkout-course 400 i stedet for 503, e-mail-validering på kursus-kommentarer, ingen dublet-enrollments ved gratis kurser, DialogDescription på blok-picker (a11y)
+
+### Opdatering 14-08-2026: Footer-redigering samlet
+- Ny "Footer"-fane under Indstillinger: footer-tekst (under logo), nederste linje (med {year}/{shop_navn} placeholders), footer-baggrundsfarve + vejledning til menuer/kontaktoplysninger
+- footer_bottom felt i settings (backend) — bundlinjen var tidligere hardkodet- docker-compose.yml i rod: mongo (volume mongo_data) + backend (uvicorn :8001) + frontend (node build → nginx :3000 med /api-proxy til backend)
 - backend/Dockerfile + frontend/Dockerfile + frontend/nginx.conf (SPA fallback + /api proxy) + .dockerignore filer
 - Dansk guide: DOCKER-LOKALT.md (Docker Desktop, compose up, admin-login, porte, oprydning)
 - REACT_APP_BACKEND_URL sættes som build-arg = PUBLIC_URL (nginx proxyer /api, så alt går via :3000)

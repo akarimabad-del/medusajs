@@ -265,6 +265,7 @@ DEFAULT_SETTINGS = {
     "contact_cvr": "",
     "logo_height": 32,
     "footer_text": "Kuraterede produkter til dit hjem. Kvalitet frem for kvantitet.",
+    "footer_bottom": "© {year} {shop_navn} · Betaling via QuickPay",
     "courses_enabled": False,
 }
 
@@ -289,6 +290,7 @@ class SettingsIn(BaseModel):
     contact_cvr: str = ""
     logo_height: int = 32
     footer_text: str = ""
+    footer_bottom: str = ""
     courses_enabled: bool = False
 
 
@@ -321,6 +323,7 @@ async def public_settings():
         "contact_cvr": s.get("contact_cvr", ""),
         "logo_height": s.get("logo_height", 32),
         "footer_text": s.get("footer_text", ""),
+        "footer_bottom": s.get("footer_bottom", ""),
         "courses_enabled": bool(s.get("courses_enabled", False)),
         "quickpay_enabled": bool(ints.get("quickpay_api_key") or QP_API_KEY),
     }
