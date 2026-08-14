@@ -5,10 +5,11 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 
-const TABS = ["Generelt", "Identitet", "Footer", "Integrationer", "Konto"];
+const TABS = ["Generelt", "Identitet", "Footer", "Shop", "Integrationer", "Konto"];
 
 const COLOR_FIELDS = [
   { key: "color_primary", label: "Primærfarve (knappe, links)" },
@@ -343,6 +344,57 @@ export default function SettingsPage() {
             · Kontaktoplysninger (e-mail, telefon, adresse, CVR) redigeres under fanen <strong>Identitet</strong>.
           </div>
           <Button type="submit" data-testid="footer-save" className="rounded-sm">Gem footer</Button>
+        </form>
+      )}
+
+      {tab === "Shop" && (
+        <form onSubmit={saveSettings} className="bg-card border border-border p-6 space-y-5" data-testid="shop-settings-form">
+          <p className="text-sm text-muted-foreground">Styr hvordan shopsiden (/shop) ser ud og hvilke funktioner kunderne har.</p>
+          <div className="grid grid-cols-2 gap-5">
+            <div>
+              <Label htmlFor="shopheading">Overskrift</Label>
+              <Input id="shopheading" data-testid="shop-heading-input" value={form.shop_heading || ""} onChange={set("shop_heading")} className="mt-1.5 rounded-sm" />
+            </div>
+            <div>
+              <Label htmlFor="shopcols">Produkter pr. række</Label>
+              <Select value={form.shop_columns || "4"} onValueChange={(v) => setForm((f) => ({ ...f, shop_columns: v }))}>
+                <SelectTrigger data-testid="shop-columns-select" className="mt-1.5 rounded-sm"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="2">2 (store billeder)</SelectItem>
+                  <SelectItem value="3">3</SelectItem>
+                  <SelectItem value="4">4 (standard)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <div>
+            <Label htmlFor="shopintro">Intro-tekst under overskrift (valgfri)</Label>
+            <Textarea id="shopintro" data-testid="shop-intro-input" rows={3} placeholder="Fx: Håndplukkede produkter til dit hjem…" value={form.shop_intro || ""} onChange={set("shop_intro")} className="mt-1.5 rounded-sm" />
+          </div>
+          <div className="space-y-4 border-t border-border pt-5">
+            <div className="flex items-center justify-between">
+              <div>
+                <Label>Søgefunktion</Label>
+                <p className="text-xs text-muted-foreground">Kunder kan søge efter produktnavne</p>
+              </div>
+              <Switch data-testid="shop-show-search" checked={!!form.shop_show_search} onCheckedChange={(v) => setForm((f) => ({ ...f, shop_show_search: v }))} />
+            </div>
+            <div className="flex items-center justify-between">
+              <div>
+                <Label>Kategorifiltre</Label>
+                <p className="text-xs text-muted-foreground">Filterknapper pr. kategori øverst</p>
+              </div>
+              <Switch data-testid="shop-show-filters" checked={!!form.shop_show_filters} onCheckedChange={(v) => setForm((f) => ({ ...f, shop_show_filters: v }))} />
+            </div>
+            <div className="flex items-center justify-between">
+              <div>
+                <Label>Sortering</Label>
+                <p className="text-xs text-muted-foreground">Kunder kan sortere efter pris, navn og nyeste</p>
+              </div>
+              <Switch data-testid="shop-show-sort" checked={!!form.shop_show_sort} onCheckedChange={(v) => setForm((f) => ({ ...f, shop_show_sort: v }))} />
+            </div>
+          </div>
+          <Button type="submit" data-testid="shop-settings-save" className="rounded-sm">Gem shop-indstillinger</Button>
         </form>
       )}
 

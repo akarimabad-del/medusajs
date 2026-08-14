@@ -267,6 +267,12 @@ DEFAULT_SETTINGS = {
     "footer_text": "Kuraterede produkter til dit hjem. Kvalitet frem for kvantitet.",
     "footer_bottom": "© {year} {shop_navn} · Betaling via QuickPay",
     "courses_enabled": False,
+    "shop_heading": "Shop",
+    "shop_intro": "",
+    "shop_columns": "4",
+    "shop_show_search": True,
+    "shop_show_filters": True,
+    "shop_show_sort": True,
 }
 
 
@@ -292,6 +298,12 @@ class SettingsIn(BaseModel):
     footer_text: str = ""
     footer_bottom: str = ""
     courses_enabled: bool = False
+    shop_heading: str = "Shop"
+    shop_intro: str = ""
+    shop_columns: str = "4"
+    shop_show_search: bool = True
+    shop_show_filters: bool = True
+    shop_show_sort: bool = True
 
 
 async def get_settings():
@@ -325,6 +337,12 @@ async def public_settings():
         "footer_text": s.get("footer_text", ""),
         "footer_bottom": s.get("footer_bottom", ""),
         "courses_enabled": bool(s.get("courses_enabled", False)),
+        "shop_heading": s.get("shop_heading", "Shop"),
+        "shop_intro": s.get("shop_intro", ""),
+        "shop_columns": s.get("shop_columns", "4"),
+        "shop_show_search": bool(s.get("shop_show_search", True)),
+        "shop_show_filters": bool(s.get("shop_show_filters", True)),
+        "shop_show_sort": bool(s.get("shop_show_sort", True)),
         "quickpay_enabled": bool(ints.get("quickpay_api_key") or QP_API_KEY),
     }
 

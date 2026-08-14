@@ -80,7 +80,11 @@
 
 ### Opdatering 14-08-2026: Footer-redigering samlet
 - Ny "Footer"-fane under Indstillinger: footer-tekst (under logo), nederste linje (med {year}/{shop_navn} placeholders), footer-baggrundsfarve + vejledning til menuer/kontaktoplysninger
-- footer_bottom felt i settings (backend) — bundlinjen var tidligere hardkodet- docker-compose.yml i rod: mongo (volume mongo_data) + backend (uvicorn :8001) + frontend (node build → nginx :3000 med /api-proxy til backend)
+- footer_bottom felt i settings (backend) — bundlinjen var tidligere hardkodet
+
+### Opdatering 14-08-2026: Shopside-layout + søgning/filtre/sortering
+- Ny "Shop"-fane under Indstillinger: overskrift, intro-tekst, produkter pr. række (2/3/4), toggles for søgning/kategorifiltre/sortering
+- Shop-siden (/shop) omskrevet: søgefelt med debounce (server-side q-param), sortering (nyeste, pris lav-høj/høj-lav, navn A-Å), kategorifiltre, resultattæller, pæn tom-søgning-tilstand- docker-compose.yml i rod: mongo (volume mongo_data) + backend (uvicorn :8001) + frontend (node build → nginx :3000 med /api-proxy til backend)
 - backend/Dockerfile + frontend/Dockerfile + frontend/nginx.conf (SPA fallback + /api proxy) + .dockerignore filer
 - Dansk guide: DOCKER-LOKALT.md (Docker Desktop, compose up, admin-login, porte, oprydning)
 - REACT_APP_BACKEND_URL sættes som build-arg = PUBLIC_URL (nginx proxyer /api, så alt går via :3000)
