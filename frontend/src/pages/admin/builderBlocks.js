@@ -1,3 +1,5 @@
+import { api } from "@/lib/api";
+
 const SERIF = "'Playfair Display', serif";
 const SANS = "Manrope, sans-serif";
 const DARK = "#1C1917";
@@ -6,9 +8,54 @@ const BG = "#FAFAF9";
 
 const btnStyle = `display:inline-block;background:${DARK};color:#fff;padding:14px 32px;font-family:${SANS};font-size:14px;letter-spacing:0.08em;text-decoration:none;`;
 
-export function registerDariusBlocks(editor) {
+export async function registerDariusBlocks(editor) {
+  const cats = await api.get("/categories").then((r) => r.data).catch(() => []);
   const bm = editor.BlockManager;
   const cat = "Darius Moon";
+
+  editor.DomComponents.addType("dm-product-grid", {
+    isComponent: (el) => el.hasAttribute && el.hasAttribute("data-product-grid"),
+    model: {
+      defaults: {
+        tagName: "div",
+        attributes: { "data-product-grid": "", "data-category": "all", "data-limit": 6, "data-columns": "3" },
+        droppable: false,
+        traits: [
+          {
+            name: "data-category",
+            label: "Kategori",
+            type: "select",
+            options: [{ id: "all", name: "Alle produkter" }, ...cats.map((c) => ({ id: c.slug, name: c.name }))],
+          },
+          { name: "data-limit", label: "Antal produkter", type: "number" },
+          {
+            name: "data-columns",
+            label: "Kolonner",
+            type: "select",
+            options: [
+              { id: "2", name: "2" },
+              { id: "3", name: "3" },
+              { id: "4", name: "4" },
+            ],
+          },
+        ],
+      },
+    },
+    view: {
+      onRender({ el }) {
+        if (!el.hasChildNodes()) {
+          el.innerHTML = `<div style="padding:3rem;border:1px dashed #a8a29e;text-align:center;font-family:${SANS};color:#78716c;background:${BG};">Produktgrid — vælg kategori i panelet til højre. Produkterne vises live på siden.</div>`;
+        }
+      },
+    },
+  });
+
+  bm.add("dm-product-grid", {
+    label: "Produktgrid",
+    category: cat,
+    media: `<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1"><rect x="2" y="2" width="9" height="9"/><rect x="13" y="2" width="9" height="9"/><rect x="2" y="13" width="9" height="9"/><rect x="13" y="13" width="9" height="9"/></svg>`,
+    content: { type: "dm-product-grid" },
+  });
 
   bm.add("dm-hero", {
     label: "Hero",

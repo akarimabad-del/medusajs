@@ -1,18 +1,37 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, Link } from "react-router-dom";
+import { createPortal } from "react-dom";
 import { api } from "@/lib/api";
+import ProductGridBlock from "@/components/store/ProductGridBlock";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export default function DynamicPage() {
   const { slug } = useParams();
   const [page, setPage] = useState(null);
   const [notFound, setNotFound] = useState(false);
+  const [grids, setGrids] = useState([]);
+  const contentRef = useRef(null);
 
   useEffect(() => {
     setPage(null);
     setNotFound(false);
+    setGrids([]);
     api.get(`/pages/${slug}`).then((r) => setPage(r.data)).catch(() => setNotFound(true));
   }, [slug]);
+
+  useEffect(() => {
+    if (!page || !contentRef.current) return;
+    contentRef.current.innerHTML = page.html || "";
+    const els = [...contentRef.current.querySelectorAll("[data-product-grid]")];
+    setGrids(
+      els.map((el) => ({
+        el,
+        category: el.getAttribute("data-category") || "all",
+        limit: parseInt(el.getAttribute("data-limit")) || 6,
+        columns: el.getAttribute("data-columns") || "3",
+      }))
+    );
+  }, [page]);
 
   if (notFound) {
     return (
@@ -35,7 +54,13 @@ export default function DynamicPage() {
   return (
     <div data-testid={`dynamic-page-${page.slug}`}>
       {page.css && <style>{page.css}</style>}
-      <div dangerouslySetInnerHTML={{ __html: page.html }} />
+      <div ref={contentRef} />
+      {grids.map((g, i) =>
+        createPortal(
+          <ProductGridBlock key={i} category={g.category} limit={g.limit} columns={g.columns} />,
+          g.el
+        )
+      )}
     </div>
   );
 }

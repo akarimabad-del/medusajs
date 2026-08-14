@@ -35,6 +35,7 @@ export default function PageBuilder() {
         },
       });
       registerDariusBlocks(editor);
+      window.__gjs = editor;
       editor.setComponents(r.data.html || `<section style="max-width:960px;margin:0 auto;padding:4rem 1.5rem;font-family:Manrope,sans-serif;"><h1 style="font-family:'Playfair Display',serif;font-size:2.5rem;font-weight:400;">${r.data.title}</h1><p style="line-height:1.8;color:#57534E;">Begynd at bygge din side her…</p></section>`);
       if (r.data.css) editor.setStyle(r.data.css);
       editorRef.current = editor;

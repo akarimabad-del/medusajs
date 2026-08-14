@@ -30,6 +30,12 @@
 - Alle blokke er på dansk og matcher shopens stil (Playfair Display / Manrope, stone-palet)
 - Verificeret i builderen via browser-test
 
+### Opdatering 14-08-2026: Produktgrid-blok
+- Ny "Produktgrid"-blok i GrapesJS med traits: Kategori (dropdown med alle shop-kategorier + "Alle produkter"), Antal produkter, Kolonner (2/3/4)
+- Blokken gemmes som `<div data-product-grid>`-placeholder; på live-siden mountes en live React-komponent (ProductGridBlock via createPortal, bevarer kurv-context) som henter produkter fra API'et
+- Fix: innerHTML sættes manuelt i effect frem for dangerouslySetInnerHTML, da portals ellers ikke mountede
+- Verificeret e2e: blok trukket ind, kategori "Vaser" valgt, gemt, live-siden viser kun Vaser-produkter
+
 ## Mangler / næste skridt
 - **P0:** Bruger skal tilføje QUICKPAY_API_KEY + QUICKPAY_PRIVATE_KEY i /app/backend/.env (QuickPay Manager → Settings → Integration) + genstart backend — ellers virker betaling ikke
 - **P1:** E-mail-notifikation ved ny ordre/kontaktbesked (fx Resend)
