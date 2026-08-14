@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { createPortal } from "react-dom";
 import { api } from "@/lib/api";
+import BlockRenderer from "@/components/store/BlockRenderer";
 import ProductGridBlock from "@/components/store/ProductGridBlock";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -20,7 +21,7 @@ export default function DynamicPage() {
   }, [slug]);
 
   useEffect(() => {
-    if (!page || !contentRef.current) return;
+    if (!page || page.blocks?.length || !contentRef.current) return;
     contentRef.current.innerHTML = page.html || "";
     const els = [...contentRef.current.querySelectorAll("[data-product-grid]")];
     setGrids(
@@ -53,13 +54,19 @@ export default function DynamicPage() {
 
   return (
     <div data-testid={`dynamic-page-${page.slug}`}>
-      {page.css && <style>{page.css}</style>}
-      <div ref={contentRef} />
-      {grids.map((g, i) =>
-        createPortal(
-          <ProductGridBlock key={i} category={g.category} limit={g.limit} columns={g.columns} />,
-          g.el
-        )
+      {page.blocks?.length ? (
+        <BlockRenderer blocks={page.blocks} />
+      ) : (
+        <>
+          {page.css && <style>{page.css}</style>}
+          <div ref={contentRef} />
+          {grids.map((g, i) =>
+            createPortal(
+              <ProductGridBlock key={i} category={g.category} limit={g.limit} columns={g.columns} />,
+              g.el
+            )
+          )}
+        </>
       )}
     </div>
   );

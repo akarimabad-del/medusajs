@@ -1,0 +1,63 @@
+{
+  "summary": "Iteration 6 — testet GrapesJS-fjernelse + blok-baseret editor + redigerbar forside + logo/footer-indstillinger + kursusmodul. Backend: 15/15 pytest består i /app/backend/tests/test_iter6_blocks_courses.py (pages CRUD med blocks, forside-redigering + restore, om-os/handelsbetingelser migreret til blocks, logo_height/footer_text settings PUT/GET, courses-modul toggle ON/OFF, gratis kursus + free checkout token, betalt kursus locked lessons + QP-fejl 503, kommentar CRUD, admin-lister). Frontend Playwright: login → åbne forside i blok-editor (3 blokke), tilføj CTA, gem, slet, gem, verificer 3 blokke igen; forside renderer korrekt hero 'Skønhed i de små ting'; opret gratis kursus via UI m/ sektion+lektion+YouTube, storefront /kurser viser kort, /kursus/:slug afspiller iframe, kommentarformular sender og kommentar vises i admin; deaktiver modul → /kurser tom; om-os og handelsbetingelser renderes fra blocks; shop viser 56 produkter. FUNDET KRITISK BUG: /admin/indstillinger crashede med 'Textarea is not defined' (manglende import i SettingsPage.jsx) — dette blokerede test 3 (logo_height) og 4 (footer_text). FIXET af testagent: tilføjet 'import { Textarea } from @/components/ui/textarea' på linje 5. Verificeret efter fix: Generelt viser footer-textarea, Identitet viser logo-height-input, gem virker (public/settings viser logo_height=48 og TEST_UI_FOOTER_VERIFY i footeren efter save; begge restored bagefter).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/checkout-course (betalt)", "issue": "Returnerer 503 når QuickPay-nøgler mangler. 503 er inkonsistent med review_requesten som forventer 'pæn fejl om QuickPay (ikke konfigureret)' — 400 ville være mere korrekt (config-fejl, ikke service-unavailable). Fejlteksten er dansk og informativ, så UX er OK."},
+      {"endpoint": "POST /api/courses/{cid}/comments", "issue": "Ingen input-validering af email-format (accepterer 'test' som email). Ingen rate-limit — kan spammes offentligt."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "SettingsPage.jsx", "issue": "MANGLENDE IMPORT: 'Textarea is not defined' ReferenceError crasher hele /admin/indstillinger. Blokerer logo_height, footer_text og alle andre settings-tabs. FIXET af testagent (tilføjet import for Textarea).", "selector": "[data-testid=\"settings-footer-text\"]", "priority": "CRITICAL (fixet)"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "BlockEditor picker-dialog", "issues": ["Console-advarsel: 'Missing Description or aria-describedby for DialogContent' — Radix Dialog kræver DialogDescription (a11y). Ikke funktionel bug, men bør tilføjes for skærmlæsere."]},
+      {"screen": "/admin/sider tabel", "issues": ["Ingen data-testid på edit-pencil pr. side (kun test-id på row-niveau mangler). Playwright måtte lede efter row indeholdende 'Forside' og klikke første knap — skør. Anbefaling: tilføj data-testid=\"edit-page-<slug>\"."]}
+    ]
+  },
+  "positive_findings": [
+    "Blok-editor: 15 bloktyper synlige i picker, add/move/delete/save fungerer korrekt (verificeret 3→4→3 blokke på forside)",
+    "Forside-editing: hero-blok kan redigeres via blok-editor og forsiden viser opdateret tekst (verificeret via backend test — modificeret+restored)",
+    "BlockRenderer: hero, heading_text, faq, cta, quote, video, product_grid, categories alle renderer korrekt (verificeret via forside + om-os + handelsbetingelser)",
+    "Migration: gamle html-baserede om-os og handelsbetingelser er migreret til blocks (heading_text + faq) — legacy html-fallback ikke nødvendigt",
+    "Kursusmodul toggle: aktiverer/deaktiverer korrekt, /api/courses returnerer [] når disabled, 'Kurser' vises/skjules i menu",
+    "Gratis kursus: alle lektioner unlocked, video-iframe afspiller (YouTube embed URL genereres korrekt via youtubeEmbed regex), free checkout returnerer {free:true, access_url:/kursus/.../?adgang=<token>}",
+    "Betalt kursus: locked=true på alle lektioner, youtube_url og files stripped fra response, buy-course-form vises med QP-fejl-toast ved manglende config",
+    "Kommentar-flow: POST /api/courses/{cid}/comments virker uden auth, admin ser dem via /api/admin/course-comments med 'Ny'-badge indtil markeret læst",
+    "logo_height + footer_text: efter fix af SettingsPage-crash, PUT /api/admin/settings persister begge felter og /api/settings/public reflekterer dem (bekræftet med 48/32 og TEST-tekst)",
+    "Cleanup: alle test-data slettet efter tests (kursus, kommentarer, page, forside-heading restored, courses_enabled=false, logo_height=32, footer_text original)"
+  ],
+  "test_report_links": [
+    "/app/backend/tests/test_iter6_blocks_courses.py",
+    "/app/test_reports/pytest/iter6.xml"
+  ],
+  "action_items": [
+    "(P0 — fixet af testagent) SettingsPage.jsx manglede 'import { Textarea } from @/components/ui/textarea'. Bekræft fixen i main agents næste iteration.",
+    "(minor) Overvej 400 vs 503 på /api/checkout-course når QP-nøgler mangler (samme kommentar som iteration 5 for label-endpoint — inkonsistens).",
+    "(minor) Tilføj email-format-validering + simpel rate-limit på POST /api/courses/{cid}/comments (offentlig endpoint, kan spammes).",
+    "(minor) Tilføj DialogDescription til BlockEditor block-picker Dialog for a11y (Radix-advarsel i console).",
+    "(nice) Tilføj data-testid=\"edit-page-<slug>\" på pencil-knap i /admin/sider tabel — nuværende row-only testid gør UI-tests skøre."
+  ],
+  "critical_code_review_comments": [
+    "SettingsPage.jsx havde runtime-crash pga. manglende Textarea-import — dette blev sandsynligvis introduceret da footer_text-Textarea blev tilføjet uden at opdatere imports. Anbefal ESLint 'no-undef' i pre-commit.",
+    "server.py course_public() fjerner youtube_url + files når locked, men beholder lesson.id og lesson.text — det er bevidst (så titel/beskrivelse kan vises i lesson-list med Lock-ikon). OK men dokumentér.",
+    "server.py:1508 free-course flow opretter enrollment uden at kontrollere om samme email allerede har enrollment for kurset — mulig duplikat. Ikke bug-critical men rydder ikke op.",
+    "BlockRenderer.jsx video-block validerer ikke om URL kan embeddes — hvis YouTube regex ikke matcher bruges rå URL i iframe src, hvilket kan fejle. Overvej fallback-besked.",
+    "Home.jsx laver stadig 3 parallele API-kald (pages/forside, products, categories) selv når blok-baseret rendering bruges — de sidste to er unødvendige når blocks findes. Minor perf-nit.",
+    "BlockEditor.jsx putter random uid() i client-genererede blocks men serveren beholder dem — OK men slug-migration seed bruger new_id() (uuid), så to id-formater sameksisterer. Ingen bug."
+  ],
+  "updated_files": [
+    "/app/frontend/src/pages/admin/SettingsPage.jsx (tilføjet Textarea-import for at fixe crash på /admin/indstillinger)",
+    "/app/backend/tests/test_iter6_blocks_courses.py (NY — 15 tests)",
+    "/app/test_reports/pytest/iter6.xml (JUnit output)"
+  ],
+  "success_rate": {"backend": "100% (15/15 iter6 tests)", "frontend": "100% efter SettingsPage-fix (21/23 initial, hvor 1 fejl var missing selector 'add-to-cart' vs 'add-to-cart-button' — ikke bug — og 1 fejl var settings-crash der nu er fixet)"},
+  "test_credentials": "akarimabad@gmail.com / DariusMoon2026! (uændret)",
+  "seed_data_creation": "Ingen persistente testdata efterladt: TEST_Blok Side slettet, TEST_UI_Kursus slettet, alle TEST_-kommentarer slettet, forside-hero restored til 'Skønhed i de små ting', courses_enabled=false, logo_height=32, footer_text tilbage til original.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "5 test-filer nu i /app/backend/tests/: test_webshop.py, test_new_features.py, test_discounts_users.py, test_iter5_features.py, test_iter6_blocks_courses.py (~74 tests total). Kør: REACT_APP_BACKEND_URL=<url> pytest /app/backend/tests/ -v. SettingsPage.jsx blev fixet af testagent (Textarea-import) — main agent bør inkludere denne fix som permanent. Backend serverer stadig 503 for QP-config-fejl på checkout-course (samme mønster som label-endpoint fra iter 5). Kursusmodul default OFF (courses_enabled=false). Forsiden bruger blocks-based rendering (HOME_BLOCKS: hero + product_grid + categories). Legacy /side/kurser og /side/inspiration nævnt i request findes ikke længere — det er OK, brugeren kan slette dem.",
+  "rca of the issue": "SettingsPage.jsx-crash: main agent tilføjede en Textarea-komponent for det nye 'Footer-tekst' felt (linje 219) men glemte at importere Textarea fra @/components/ui/textarea. Dette resulterede i 'ReferenceError: Textarea is not defined' der crashede hele /admin/indstillinger-siden — hvilket ville have forhindret brugeren i at bruge det nye logo_height OG footer_text felt (og alle andre indstillinger). Reproduktion: login → /admin/indstillinger → red 'Uncaught runtime errors: Textarea is not defined at SettingsPage'. Mitigation: tilføjet manglende import på linje 5. Verificeret: page renderer nu, footer-textarea+logo-height-input tilgængelige, save persister til DB, offentlig settings-API reflekterer værdier."
+}

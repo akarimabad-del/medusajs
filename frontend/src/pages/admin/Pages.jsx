@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Plus, Trash, PaintBrush, Eye, Layout } from "@phosphor-icons/react";
+import { Plus, Trash, PencilSimple, Eye, Layout } from "@phosphor-icons/react";
 import { api } from "@/lib/api";
 import { PAGE_TEMPLATES } from "@/pages/admin/pageTemplates";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -32,14 +32,14 @@ export default function Pages() {
     const r = await api.post("/admin/pages", { title: title.trim() });
     toast.success("Side oprettet");
     setOpen(false);
-    navigate(`/admin/sider/${r.data.id}/rediger`);
+    navigate(`/admin/sider/${r.data.id}`);
   };
 
   const createFromTemplate = async (e) => {
     e.preventDefault();
     const tpl = PAGE_TEMPLATES.find((t) => t.id === templateId);
     if (!tpl || !templateTitle.trim()) return;
-    await api.post("/admin/pages", { title: templateTitle.trim(), html: tpl.html });
+    await api.post("/admin/pages", { title: templateTitle.trim(), blocks: tpl.blocks.map((bl) => ({ ...bl, id: undefined })) });
     toast.success(`Siden "${templateTitle.trim()}" er oprettet fra skabelonen "${tpl.name}"`);
     setTemplateDialog(false);
     setTemplateId(null);
@@ -78,7 +78,7 @@ export default function Pages() {
                 <Label htmlFor="ptitle">Titel</Label>
                 <Input id="ptitle" data-testid="new-page-title" required value={title} onChange={(e) => setTitle(e.target.value)} className="mt-1.5 rounded-sm" />
               </div>
-              <Button type="submit" data-testid="create-page-submit" className="w-full rounded-sm">Opret og åbn builder</Button>
+              <Button type="submit" data-testid="create-page-submit" className="w-full rounded-sm">Opret og rediger</Button>
             </form>
           </DialogContent>
         </Dialog>
@@ -150,8 +150,8 @@ export default function Pages() {
                           <Eye className="w-4 h-4" />
                         </a>
                       )}
-                      <button data-testid={`edit-page-${p.slug}`} onClick={() => navigate(`/admin/sider/${p.id}/rediger`)} className="p-2 text-muted-foreground hover:text-foreground transition-colors" title="Åbn builder">
-                        <PaintBrush className="w-4 h-4" />
+                      <button data-testid={`edit-page-${p.slug}`} onClick={() => navigate(`/admin/sider/${p.id}`)} className="p-2 text-muted-foreground hover:text-foreground transition-colors" title="Rediger side">
+                        <PencilSimple className="w-4 h-4" />
                       </button>
                       <button data-testid={`delete-page-${p.slug}`} onClick={() => del(p)} className="p-2 text-muted-foreground hover:text-destructive transition-colors" title="Slet">
                         <Trash className="w-4 h-4" />

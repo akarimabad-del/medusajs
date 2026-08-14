@@ -1,7 +1,6 @@
-import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { useEffect } from "react";
+import { Navigate, NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
-  SquaresFour, Package, ShoppingCart, Envelope, FileText, GearSix, SignOut, Moon, Storefront, List, Users, Tag, UserCircle, PaperPlaneTilt,
+  SquaresFour, Package, ShoppingCart, Envelope, FileText, GearSix, SignOut, Moon, Storefront, List, Users, Tag, UserCircle, PaperPlaneTilt, GraduationCap,
 } from "@phosphor-icons/react";
 import { useAuth } from "@/store/AuthContext";
 
@@ -15,6 +14,7 @@ const NAV = [
   { to: "/admin/emails", label: "E-mailskabeloner", icon: PaperPlaneTilt, testid: "admin-nav-emails" },
   { to: "/admin/sider", label: "Sider", icon: FileText, testid: "admin-nav-pages" },
   { to: "/admin/menuer", label: "Menuer", icon: List, testid: "admin-nav-menus" },
+  { to: "/admin/kurser", label: "Kurser", icon: GraduationCap, testid: "admin-nav-courses" },
   { to: "/admin/brugere", label: "Brugere", icon: UserCircle, testid: "admin-nav-users" },
   { to: "/admin/indstillinger", label: "Indstillinger", icon: GearSix, testid: "admin-nav-settings" },
 ];
@@ -22,17 +22,11 @@ const NAV = [
 export default function AdminLayout() {
   const { user, loading, logout } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
-  const isBuilder = location.pathname.includes("/rediger");
 
   if (loading) {
     return <div className="min-h-screen flex items-center justify-center text-muted-foreground" data-testid="admin-loading">Indlæser…</div>;
   }
   if (!user) return <Navigate to="/admin/login" replace />;
-
-  if (isBuilder) {
-    return <Outlet />;
-  }
 
   return (
     <div className="min-h-screen bg-muted/50 font-sans" data-testid="admin-layout">

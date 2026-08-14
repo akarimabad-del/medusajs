@@ -3,19 +3,30 @@ import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { ArrowRight } from "@phosphor-icons/react";
 import { api } from "@/lib/api";
+import BlockRenderer from "@/components/store/BlockRenderer";
 import ProductCard from "@/components/store/ProductCard";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const HERO_IMG = "https://images.unsplash.com/photo-1724582586529-62622e50c0b3?w=1600&q=80";
 
 export default function Home() {
+  const [homePage, setHomePage] = useState(undefined);
   const [featured, setFeatured] = useState(null);
   const [categories, setCategories] = useState([]);
 
   useEffect(() => {
+    api.get("/pages/forside").then((r) => setHomePage(r.data)).catch(() => setHomePage(null));
     api.get("/products", { params: { featured: true } }).then((r) => setFeatured(r.data)).catch(() => setFeatured([]));
     api.get("/categories").then((r) => setCategories(r.data)).catch(() => {});
   }, []);
+
+  if (homePage?.blocks?.length) {
+    return (
+      <div data-testid="home-page">
+        <BlockRenderer blocks={homePage.blocks} />
+      </div>
+    );
+  }
 
   return (
     <div data-testid="home-page">

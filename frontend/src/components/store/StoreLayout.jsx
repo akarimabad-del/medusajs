@@ -71,7 +71,7 @@ export default function StoreLayout() {
         <div className="max-w-7xl mx-auto px-6 lg:px-12 h-16 flex items-center justify-between">
           <Link to="/" data-testid="nav-logo" className="flex items-center gap-2">
             {settings?.logo_url ? (
-              <img src={mediaUrl(settings.logo_url)} alt={shopName} className="h-8 max-w-[180px] object-contain" data-testid="nav-logo-image" />
+              <img src={mediaUrl(settings.logo_url)} alt={shopName} style={{ height: settings.logo_height || 32 }} className="max-w-[220px] object-contain" data-testid="nav-logo-image" />
             ) : (
               <span className="font-serif text-2xl tracking-tight flex items-center gap-2">
                 <Moon weight="light" className="w-6 h-6" />
@@ -111,6 +111,11 @@ export default function StoreLayout() {
                   {item.label}
                 </NavLink>
               )
+            )}
+            {settings?.courses_enabled && (
+              <NavLink to="/kurser" data-testid="nav-courses" className={({ isActive }) => `hover:text-foreground transition-colors ${isActive ? "text-foreground" : "text-muted-foreground"}`}>
+                Kurser
+              </NavLink>
             )}
           </nav>
           <div className="flex items-center gap-1">
@@ -155,11 +160,11 @@ export default function StoreLayout() {
         <div className="max-w-7xl mx-auto px-6 lg:px-12 py-12 grid grid-cols-1 md:grid-cols-4 gap-10 text-sm">
           <div>
             {settings?.logo_url ? (
-              <img src={mediaUrl(settings.logo_url)} alt={shopName} className="h-8 mb-3 object-contain" />
+              <img src={mediaUrl(settings.logo_url)} alt={shopName} style={{ height: settings.logo_height || 32 }} className="mb-3 object-contain" />
             ) : (
               <p className="font-serif text-xl mb-3">{shopName}</p>
             )}
-            <p className="text-muted-foreground leading-relaxed">Kuraterede produkter til dit hjem. Kvalitet frem for kvantitet.</p>
+            <p className="text-muted-foreground leading-relaxed">{settings?.footer_text || "Kuraterede produkter til dit hjem. Kvalitet frem for kvantitet."}</p>
           </div>
           {footerMenus.map((m) => (
             <div key={m.id}>

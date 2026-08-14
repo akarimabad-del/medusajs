@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, mediaUrl, formatApiError } from "@/lib/api";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
@@ -70,6 +71,7 @@ export default function SettingsPage() {
         ...form,
         shipping_price: parseFloat(form.shipping_price) || 0,
         free_shipping_over: parseFloat(form.free_shipping_over) || 0,
+        logo_height: parseInt(form.logo_height) || 32,
       });
       toast.success("Indstillinger gemt");
     } catch (err) {
@@ -213,6 +215,10 @@ export default function SettingsPage() {
             <Label htmlFor="sann">Topbanner-tekst (valgfri)</Label>
             <Input id="sann" data-testid="settings-announcement" value={form.announcement} onChange={set("announcement")} className="mt-1.5 rounded-sm" />
           </div>
+          <div>
+            <Label htmlFor="sfoot">Footer-tekst</Label>
+            <Textarea id="sfoot" data-testid="settings-footer-text" rows={3} value={form.footer_text || ""} onChange={set("footer_text")} className="mt-1.5 rounded-sm" />
+          </div>
           <Button type="submit" data-testid="settings-save" className="rounded-sm">Gem indstillinger</Button>
         </form>
       )}
@@ -250,6 +256,10 @@ export default function SettingsPage() {
                 <input ref={faviconRef} type="file" accept="image/*" className="hidden" data-testid="favicon-upload-input" onChange={(e) => uploadImage(e.target.files?.[0], "favicon_url")} />
               </div>
             </div>
+          </div>
+          <div>
+            <Label htmlFor="logoheight">Logo-højde i header (px)</Label>
+            <Input id="logoheight" type="number" min="16" max="120" data-testid="logo-height-input" value={form.logo_height || 32} onChange={set("logo_height")} className="mt-1.5 rounded-sm max-w-[160px]" />
           </div>
           <div>
             <p className="text-sm font-medium mb-3">Globale farver</p>

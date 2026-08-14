@@ -7,6 +7,7 @@ export default function ThanksPage() {
   const { orderId } = useParams();
   const [order, setOrder] = useState(null);
   const [error, setError] = useState(false);
+  const [courseLinks, setCourseLinks] = useState([]);
 
   useEffect(() => {
     let tries = 0;
@@ -14,6 +15,9 @@ export default function ThanksPage() {
       api.get(`/orders/${orderId}/status`)
         .then((r) => {
           setOrder(r.data);
+          if (["paid", "shipped", "completed", "processing"].includes(r.data.status)) {
+            api.get(`/orders/${orderId}/courses`).then((c) => setCourseLinks(c.data)).catch(() => {});
+          }
           tries += 1;
           if (r.data.status === "pending" && tries < 6) setTimeout(fetchStatus, 2500);
         })
@@ -68,6 +72,16 @@ export default function ThanksPage() {
           <span data-testid="order-total">{dkk(order.total)}</span>
         </div>
       </div>
+      {courseLinks.length > 0 && (
+        <div className="border border-border bg-card p-6 mt-4 text-sm" data-testid="course-access-box">
+          <p className="text-xs tracking-[0.2em] uppercase font-semibold mb-3">Dine kurser</p>
+          {courseLinks.map((c) => (
+            <Link key={c.slug} to={`/kursus/${c.slug}?adgang=${c.token}`} data-testid={`course-access-${c.slug}`} className="block py-2 font-medium hover:underline underline-offset-4">
+              Åbn "{c.title}" →
+            </Link>
+          ))}
+        </div>
+      )}
       <Link to="/shop" data-testid="continue-shopping" className="inline-block mt-10 bg-primary text-primary-foreground px-8 py-3.5 text-sm tracking-wide hover:-translate-y-0.5 hover:shadow-md transition-all duration-300">
         Fortsæt med at handle
       </Link>

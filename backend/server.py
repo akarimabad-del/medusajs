@@ -263,6 +263,9 @@ DEFAULT_SETTINGS = {
     "contact_postal_code": "",
     "contact_city": "",
     "contact_cvr": "",
+    "logo_height": 32,
+    "footer_text": "Kuraterede produkter til dit hjem. Kvalitet frem for kvantitet.",
+    "courses_enabled": False,
 }
 
 
@@ -284,6 +287,9 @@ class SettingsIn(BaseModel):
     contact_postal_code: str = ""
     contact_city: str = ""
     contact_cvr: str = ""
+    logo_height: int = 32
+    footer_text: str = ""
+    courses_enabled: bool = False
 
 
 async def get_settings():
@@ -313,6 +319,9 @@ async def public_settings():
         "contact_postal_code": s.get("contact_postal_code", ""),
         "contact_city": s.get("contact_city", ""),
         "contact_cvr": s.get("contact_cvr", ""),
+        "logo_height": s.get("logo_height", 32),
+        "footer_text": s.get("footer_text", ""),
+        "courses_enabled": bool(s.get("courses_enabled", False)),
         "quickpay_enabled": bool(ints.get("quickpay_api_key") or QP_API_KEY),
     }
 
@@ -467,7 +476,7 @@ async def create_checkout(payload: CheckoutIn):
 
     qp_api_key, _ = await get_qp_keys()
     if not qp_api_key:
-        raise HTTPException(503, "QuickPay er ikke konfigureret endnu. Tilføj API-nøgler under Indstillinger → Integrationer.")
+        raise HTTPException(400, "QuickPay er ikke konfigureret endnu. Tilføj API-nøgler under Indstillinger → Integrationer.")
 
     payment = await qp_request("POST", "/payments", {"order_id": order_number, "currency": "DKK"})
     payment_id = payment["id"]
@@ -499,6 +508,7 @@ async def order_status(order_id: str):
                 await db.orders.update_one({"id": order_id}, {"$set": {"status": "paid"}})
                 if order.get("discount_code"):
                     await db.discount_codes.update_one({"code": order["discount_code"]}, {"$inc": {"used_count": 1}})
+                await ensure_enrollments(order)
                 order["status"] = "paid"
         except HTTPException:
             pass
@@ -527,6 +537,7 @@ async def quickpay_callback(request: Request):
                 await db.products.update_one({"id": item["product_id"]}, {"$inc": {"stock": -item["quantity"]}})
             if order.get("discount_code"):
                 await db.discount_codes.update_one({"code": order["discount_code"]}, {"$inc": {"used_count": 1}})
+            await ensure_enrollments(order)
             await send_order_status_email({**order, "status": "paid"})
         await db.orders.update_one({"order_number": order_number}, {"$set": {"status": "paid"}})
     else:
@@ -568,6 +579,8 @@ async def admin_update_order_status(oid: str, payload: OrderStatusIn, admin=Depe
             warning = f"QuickPay-{action} fejlede — status er opdateret alligevel. Tjek QuickPay Manager."
     await db.orders.update_one({"id": oid}, {"$set": {"status": payload.status}})
     updated = await db.orders.find_one({"id": oid}, {"_id": 0})
+    if payload.status == "paid":
+        await ensure_enrollments(updated)
     await send_order_status_email(updated)
     if warning:
         updated["warning"] = warning
@@ -1418,13 +1431,228 @@ async def admin_smtp_test(payload: SmtpTestIn, admin=Depends(get_admin)):
     return {"ok": True}
 
 
-# ---------- Pages (drag & drop builder) ----------
+# ---------- Kursusmodul ----------
+
+class CourseIn(BaseModel):
+    title: str
+    slug: Optional[str] = None
+    description: str = ""
+    image: str = ""
+    price: float = 0
+    published: bool = True
+    sections: List[dict] = []
+
+
+async def courses_enabled():
+    s = await get_settings()
+    return bool(s.get("courses_enabled"))
+
+
+def course_public(c, full=False):
+    c.pop("_id", None)
+    if not full and c.get("price", 0) > 0:
+        for s in c.get("sections", []):
+            for l in s.get("lessons", []):
+                l["locked"] = True
+                l.pop("youtube_url", None)
+                l.pop("files", None)
+    return c
+
+
+@api.get("/courses")
+async def list_courses():
+    if not await courses_enabled():
+        return []
+    return await db.courses.find({"published": True}, {"_id": 0, "sections": 0}).sort("created_at", -1).to_list(200)
+
+
+@api.get("/courses/{slug}")
+async def get_course(slug: str, adgang: Optional[str] = None):
+    c = await db.courses.find_one({"slug": slug, "published": True})
+    if not c or not await courses_enabled():
+        raise HTTPException(404, "Kursus ikke fundet")
+    full = c.get("price", 0) <= 0
+    if not full and adgang:
+        enr = await db.enrollments.find_one({"course_id": c["id"], "token": adgang})
+        full = bool(enr)
+    return course_public(c, full=full)
+
+
+class CommentIn(BaseModel):
+    name: str
+    email: str
+    text: str
+    lesson_id: Optional[str] = None
+
+
+@api.post("/courses/{cid}/comments")
+async def add_course_comment(cid: str, payload: CommentIn):
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", payload.email):
+        raise HTTPException(400, "Ugyldig e-mailadresse")
+    c = await db.courses.find_one({"id": cid})
+    if not c:
+        raise HTTPException(404, "Kursus ikke fundet")
+    doc = {"id": new_id(), "course_id": cid, "course_title": c["title"], **payload.model_dump(), "read": False, "created_at": now_iso()}
+    await db.course_comments.insert_one(doc)
+    return {"ok": True}
+
+
+class CourseCheckoutIn(BaseModel):
+    course_id: str
+    customer: Customer
+
+
+@api.post("/checkout-course")
+async def checkout_course(payload: CourseCheckoutIn):
+    c = await db.courses.find_one({"id": payload.course_id, "published": True})
+    if not c:
+        raise HTTPException(404, "Kursus ikke fundet")
+    if c.get("price", 0) <= 0:
+        existing_enr = await db.enrollments.find_one({"course_id": c["id"], "email": payload.customer.email.lower()})
+        if existing_enr:
+            return {"free": True, "access_url": f"/kursus/{c['slug']}?adgang={existing_enr['token']}"}
+        token = new_id()
+        await db.enrollments.insert_one(
+            {"id": new_id(), "course_id": c["id"], "email": payload.customer.email.lower(), "token": token, "created_at": now_iso()}
+        )
+        return {"free": True, "access_url": f"/kursus/{c['slug']}?adgang={token}"}
+    count = await db.orders.count_documents({})
+    order = {
+        "id": new_id(),
+        "order_number": f"DM-{1001 + count}",
+        "customer": payload.customer.model_dump(),
+        "items": [{"product_id": "", "course_id": c["id"], "name": f"Kursus: {c['title']}", "price": c["price"], "quantity": 1}],
+        "subtotal": c["price"],
+        "discount_code": "",
+        "discount": 0.0,
+        "shipping": 0.0,
+        "total": c["price"],
+        "currency": "DKK",
+        "status": "pending",
+        "shipping_method": "digital",
+        "pakkeshop": None,
+        "quickpay_id": None,
+        "created_at": now_iso(),
+    }
+    await db.orders.insert_one(order)
+    qp_api_key, _ = await get_qp_keys()
+    if not qp_api_key:
+        raise HTTPException(400, "QuickPay er ikke konfigureret endnu. Tilføj API-nøgler under Indstillinger → Integrationer.")
+    payment = await qp_request("POST", "/payments", {"order_id": order["order_number"], "currency": "DKK"})
+    link = await qp_request(
+        "PUT",
+        f"/payments/{payment['id']}/link",
+        {
+            "amount": to_ore(c["price"]),
+            "language": "da",
+            "continue_url": f"{PUBLIC_URL}/tak/{order['id']}",
+            "cancel_url": f"{PUBLIC_URL}/kursus/{c['slug']}",
+            "callback_url": f"{PUBLIC_URL}/api/quickpay/callback",
+            "auto_capture": False,
+        },
+    )
+    await db.orders.update_one({"id": order["id"]}, {"$set": {"quickpay_id": payment["id"]}})
+    return {"order_id": order["id"], "payment_url": link["url"]}
+
+
+async def ensure_enrollments(order):
+    for item in order.get("items", []):
+        cid = item.get("course_id")
+        if not cid:
+            continue
+        existing = await db.enrollments.find_one({"course_id": cid, "order_id": order["id"]})
+        if existing:
+            continue
+        await db.enrollments.insert_one(
+            {
+                "id": new_id(),
+                "course_id": cid,
+                "order_id": order["id"],
+                "email": order["customer"]["email"].lower(),
+                "token": new_id(),
+                "created_at": now_iso(),
+            }
+        )
+
+
+@api.get("/orders/{order_id}/courses")
+async def order_courses(order_id: str):
+    order = await db.orders.find_one({"id": order_id})
+    if not order or order["status"] not in ("paid", "processing", "shipped", "completed"):
+        return []
+    out = []
+    for item in order.get("items", []):
+        cid = item.get("course_id")
+        if not cid:
+            continue
+        enr = await db.enrollments.find_one({"course_id": cid, "order_id": order_id})
+        c = await db.courses.find_one({"id": cid}, {"_id": 0, "sections": 0})
+        if enr and c:
+            out.append({"title": c["title"], "slug": c["slug"], "token": enr["token"]})
+    return out
+
+
+@api.get("/admin/courses")
+async def admin_list_courses(admin=Depends(get_admin)):
+    return await db.courses.find({}, {"_id": 0}).sort("created_at", -1).to_list(500)
+
+
+@api.post("/admin/courses")
+async def admin_create_course(payload: CourseIn, admin=Depends(get_admin)):
+    slug = slugify(payload.slug or payload.title)
+    if await db.courses.find_one({"slug": slug}):
+        slug = f"{slug}-{new_id()[:4]}"
+    doc = payload.model_dump()
+    doc.update({"id": new_id(), "slug": slug, "created_at": now_iso(), "updated_at": now_iso()})
+    await db.courses.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api.put("/admin/courses/{cid}")
+async def admin_update_course(cid: str, payload: CourseIn, admin=Depends(get_admin)):
+    doc = payload.model_dump()
+    doc["updated_at"] = now_iso()
+    if payload.slug:
+        doc["slug"] = slugify(payload.slug)
+    result = await db.courses.update_one({"id": cid}, {"$set": doc})
+    if result.matched_count == 0:
+        raise HTTPException(404, "Kursus ikke fundet")
+    return await db.courses.find_one({"id": cid}, {"_id": 0})
+
+
+@api.delete("/admin/courses/{cid}")
+async def admin_delete_course(cid: str, admin=Depends(get_admin)):
+    await db.courses.delete_one({"id": cid})
+    await db.enrollments.delete_many({"course_id": cid})
+    return {"ok": True}
+
+
+@api.get("/admin/course-comments")
+async def admin_course_comments(admin=Depends(get_admin)):
+    return await db.course_comments.find({}, {"_id": 0}).sort("created_at", -1).to_list(500)
+
+
+@api.patch("/admin/course-comments/{cid}/read")
+async def admin_course_comment_read(cid: str, admin=Depends(get_admin)):
+    await db.course_comments.update_one({"id": cid}, {"$set": {"read": True}})
+    return {"ok": True}
+
+
+@api.delete("/admin/course-comments/{cid}")
+async def admin_course_comment_delete(cid: str, admin=Depends(get_admin)):
+    await db.course_comments.delete_one({"id": cid})
+    return {"ok": True}
+
+
+# ---------- Pages (blok-editor) ----------
 
 class PageIn(BaseModel):
     title: str
     slug: Optional[str] = None
     html: str = ""
     css: str = ""
+    blocks: List[dict] = []
     published: bool = True
     in_menu: bool = False
 
@@ -1541,17 +1769,30 @@ SAMPLE_PAGES = [
     {
         "title": "Om Darius Moon",
         "slug": "om-os",
-        "html": '<section style="max-width:760px;margin:0 auto;padding:4rem 1.5rem;font-family:Manrope,sans-serif;color:#1C1917;"><h1 style="font-family:\'Playfair Display\',serif;font-size:2.5rem;font-weight:400;margin-bottom:1.5rem;">Om Darius Moon</h1><p style="line-height:1.8;color:#57534E;margin-bottom:1rem;">Darius Moon er en lille dansk webshop med kuraterede produkter til hjemmet. Vi tror på kvalitet frem for kvantitet, og hvert produkt er udvalgt med omhu.</p><p style="line-height:1.8;color:#57534E;">Har du spørgsmål, er du altid velkommen til at skrive via vores kontaktformular.</p></section>',
-        "css": "",
+        "blocks": [
+            {"type": "heading_text", "data": {"overline": "Om os", "heading": "Om Darius Moon", "text": "Darius Moon er en lille dansk webshop med kuraterede produkter til hjemmet. Vi tror på kvalitet frem for kvantitet, og hvert produkt er udvalgt med omhu.\n\nHar du spørgsmål, er du altid velkommen til at skrive via vores kontaktformular.", "align": "left"}},
+        ],
         "published": True, "in_menu": True,
     },
     {
         "title": "Handelsbetingelser",
         "slug": "handelsbetingelser",
-        "html": '<section style="max-width:760px;margin:0 auto;padding:4rem 1.5rem;font-family:Manrope,sans-serif;color:#1C1917;"><h1 style="font-family:\'Playfair Display\',serif;font-size:2.5rem;font-weight:400;margin-bottom:1.5rem;">Handelsbetingelser</h1><h2 style="font-size:1.25rem;margin:1.5rem 0 0.5rem;">Betaling</h2><p style="line-height:1.8;color:#57534E;">Vi modtager betaling via QuickPay med Dankort, Visa og Mastercard. Beløbet hæves ved afsendelse.</p><h2 style="font-size:1.25rem;margin:1.5rem 0 0.5rem;">Levering</h2><p style="line-height:1.8;color:#57534E;">Vi sender med PostNord inden for 1-3 hverdage. Fri fragt ved køb over 499 kr.</p><h2 style="font-size:1.25rem;margin:1.5rem 0 0.5rem;">Fortrydelsesret</h2><p style="line-height:1.8;color:#57534E;">Du har 14 dages fortrydelsesret fra modtagelsen af varen.</p></section>',
-        "css": "",
+        "blocks": [
+            {"type": "heading_text", "data": {"overline": "", "heading": "Handelsbetingelser", "text": "Her finder du vores handelsbetingelser.", "align": "left"}},
+            {"type": "faq", "data": {"heading": "", "items": [
+                {"q": "Betaling", "a": "Vi modtager betaling via QuickPay med Dankort, Visa og Mastercard. Beløbet hæves ved afsendelse."},
+                {"q": "Levering", "a": "Vi sender med GLS inden for 1-3 hverdage. Fri fragt ved køb over 499 kr."},
+                {"q": "Fortrydelsesret", "a": "Du har 14 dages fortrydelsesret fra modtagelsen af varen."},
+            ]}},
+        ],
         "published": True, "in_menu": True,
     },
+]
+
+HOME_BLOCKS = [
+    {"type": "hero", "data": {"image": "https://images.unsplash.com/photo-1724582586529-62622e50c0b3?w=1600&q=80", "overline": "Kurateret til dit hjem", "heading": "Skønhed i de små ting", "button_text": "Se kollektionen", "button_url": "/shop"}},
+    {"type": "product_grid", "data": {"heading": "Populære produkter", "category": "all", "limit": 3, "columns": "3"}},
+    {"type": "categories", "data": {"heading": "Udforsk sortimentet"}},
 ]
 
 
@@ -1613,10 +1854,22 @@ async def seed():
                    "created_at": now_iso(), "updated_at": now_iso(), **p}
             await db.products.insert_one(doc)
 
-    if await db.pages.count_documents({}) == 0:
-        for p in SAMPLE_PAGES:
-            doc = {"id": new_id(), "created_at": now_iso(), "updated_at": now_iso(), **p}
+    # Sider: seed nye og migrér gamle html-sider til blokke
+    for p in SAMPLE_PAGES:
+        existing = await db.pages.find_one({"slug": p["slug"]})
+        blocks = [{"id": new_id(), **b} for b in p["blocks"]]
+        if not existing:
+            doc = {"id": new_id(), "created_at": now_iso(), "updated_at": now_iso(), "html": "", "css": "", **p, "blocks": blocks}
             await db.pages.insert_one(doc)
+        elif not existing.get("blocks"):
+            await db.pages.update_one({"slug": p["slug"]}, {"$set": {"blocks": blocks, "html": "", "css": ""}})
+
+    if not await db.pages.find_one({"slug": "forside"}):
+        await db.pages.insert_one({
+            "id": new_id(), "title": "Forside", "slug": "forside", "html": "", "css": "",
+            "blocks": [{"id": new_id(), **b} for b in HOME_BLOCKS],
+            "published": True, "in_menu": False, "created_at": now_iso(), "updated_at": now_iso(),
+        })
 
     if await db.mail_templates.count_documents({}) == 0:
         for t in MAIL_TEMPLATE_SEEDS:

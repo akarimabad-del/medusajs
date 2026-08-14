@@ -69,6 +69,18 @@
 - **Print label**: ordredetalje har nu både "Download label (PDF)" og "Print label" (åbner print-dialog direkte)
 - Test: 12/12 backend + 100% frontend (iteration_5). Minor fixes efterfølgende: QP-hook fanger nu ALLE fejl som advarsel, GLS-label 400 i stedet for 503, tooltip på disabled Send test-knap, fejl-feedback på skabelon-toggle
 
+### Opdatering 14-08-2026: GrapesJS erstattet med simpel blok-editor + kursusmodul
+- **GrapesJS FJERNET** (pakker afinstalleret, PageBuilder/builderBlocks slettet). Erstattet af simpel blok-editor (/admin/sider/:id → BlockEditor.jsx): 15 bloktyper (hero, overskrift+tekst, billede+tekst, 3 kolonner, galleri, CTA, citat, FAQ, nyhedsbrev, video, knap, mellemrum, kontaktinfo, produktgrid, kategorier) med formularfelter, flyt op/ned, slet, tilføj
+- **Sider er nu blok-baserede**: pages.blocks[] i DB; BlockRenderer.jsx renderer blokke i storefront. Gamle html-sider vises stadig (legacy-fallback). Seed-sider + forside migreret til blokke. Skabelon-galleriet opdateret til blokke
+- **Forsiden er redigerbar**: "Forside"-siden (slug=forside) styrer forsiden via blokke; redigeres under Sider
+- **Logo-størrelse** (px) i Identitet + **footer-tekst** redigerbar i Generelt
+- **Kursusmodul** (aktiveres under /admin/kurser): kurser med sektioner/lektioner, YouTube-videoer, fildeling, pris (0=gratis med det samme adgang; >0 via QuickPay), adgangs-tokens (enrollments), kommentarer fra kursister til admin (kun admin ser dem). Storefront: /kurser + /kursus/:slug. Takkesiden viser kursus-links efter køb
+- Fix undervejs: server.py-hale var blevet duplikeret/korrumperet under store edits — ryddet op og genverificeret (syntaks + alle flows)
+- Test: 15/15 backend + 100% frontend (iteration_6). Testagent fixte manglende Textarea-import i SettingsPage (verificeret permanent). Minor fixes efterfølgende: checkout-course 400 i stedet for 503, e-mail-validering på kursus-kommentarer, ingen dublet-enrollments ved gratis kurser, DialogDescription på blok-picker (a11y)- docker-compose.yml i rod: mongo (volume mongo_data) + backend (uvicorn :8001) + frontend (node build → nginx :3000 med /api-proxy til backend)
+- backend/Dockerfile + frontend/Dockerfile + frontend/nginx.conf (SPA fallback + /api proxy) + .dockerignore filer
+- Dansk guide: DOCKER-LOKALT.md (Docker Desktop, compose up, admin-login, porte, oprydning)
+- REACT_APP_BACKEND_URL sættes som build-arg = PUBLIC_URL (nginx proxyer /api, så alt går via :3000)
+
 ## Mangler / næste skridt
 - **P0:** Bruger skal tilføje QUICKPAY_API_KEY + QUICKPAY_PRIVATE_KEY i /app/backend/.env (QuickPay Manager → Settings → Integration) + genstart backend — ellers virker betaling ikke
 - **P1:** E-mail-notifikation ved ny ordre/kontaktbesked (fx Resend)

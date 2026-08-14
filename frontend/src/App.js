@@ -11,6 +11,8 @@ import CartPage from "@/pages/store/CartPage";
 import CheckoutPage from "@/pages/store/CheckoutPage";
 import ThanksPage from "@/pages/store/ThanksPage";
 import ContactPage from "@/pages/store/ContactPage";
+import Courses from "@/pages/store/Courses";
+import CourseDetail from "@/pages/store/CourseDetail";
 import DynamicPage from "@/pages/store/DynamicPage";
 import Login from "@/pages/admin/Login";
 import AdminLayout from "@/pages/admin/AdminLayout";
@@ -20,13 +22,15 @@ import ProductForm from "@/pages/admin/ProductForm";
 import Orders from "@/pages/admin/Orders";
 import Messages from "@/pages/admin/Messages";
 import Pages from "@/pages/admin/Pages";
-import PageBuilder from "@/pages/admin/PageBuilder";
+import BlockEditor from "@/pages/admin/BlockEditor";
 import SettingsPage from "@/pages/admin/SettingsPage";
 import Menus from "@/pages/admin/Menus";
 import Customers from "@/pages/admin/Customers";
 import Discounts from "@/pages/admin/Discounts";
 import Users from "@/pages/admin/Users";
 import Emails from "@/pages/admin/Emails";
+import AdminCourses from "@/pages/admin/Courses";
+import CourseEditor from "@/pages/admin/CourseEditor";
 
 function App() {
   return (
@@ -43,6 +47,8 @@ function App() {
                 <Route path="/checkout" element={<CheckoutPage />} />
                 <Route path="/tak/:orderId" element={<ThanksPage />} />
                 <Route path="/kontakt" element={<ContactPage />} />
+                <Route path="/kurser" element={<Courses />} />
+                <Route path="/kursus/:slug" element={<CourseDetail />} />
                 <Route path="/side/:slug" element={<DynamicPage />} />
               </Route>
               <Route path="/admin/login" element={<Login />} />
@@ -54,13 +60,15 @@ function App() {
                 <Route path="ordrer" element={<Orders />} />
                 <Route path="beskeder" element={<Messages />} />
                 <Route path="sider" element={<Pages />} />
-                <Route path="sider/:id/rediger" element={<PageBuilder />} />
+                <Route path="sider/:id" element={<BlockEditor />} />
                 <Route path="indstillinger" element={<SettingsPage />} />
                 <Route path="menuer" element={<Menus />} />
                 <Route path="kunder" element={<Customers />} />
                 <Route path="rabatkoder" element={<Discounts />} />
                 <Route path="brugere" element={<Users />} />
                 <Route path="emails" element={<Emails />} />
+                <Route path="kurser" element={<AdminCourses />} />
+                <Route path="kurser/:id" element={<CourseEditor />} />
               </Route>
             </Routes>
           </BrowserRouter>
