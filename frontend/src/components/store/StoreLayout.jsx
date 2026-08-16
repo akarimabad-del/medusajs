@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet } from "react-router-dom";
 import { ShoppingBag, Moon, List, X, CaretDown } from "@phosphor-icons/react";
 import { api, mediaUrl } from "@/lib/api";
 import { useCart } from "@/store/CartContext";
+import CookieBanner from "@/components/store/CookieBanner";
 
 function hexToHsl(hex) {
   let h = (hex || "").replace("#", "");
@@ -203,6 +204,7 @@ export default function StoreLayout() {
           {(settings?.footer_bottom || "© {year} {shop_navn} · Betaling via QuickPay").replace("{year}", String(new Date().getFullYear())).replace("{shop_navn}", shopName)}
         </div>
       </footer>
+      <CookieBanner />
     </div>
   );
 }

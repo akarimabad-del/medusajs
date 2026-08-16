@@ -272,6 +272,7 @@ DEFAULT_SETTINGS = {
     "contact_postal_code": "",
     "contact_city": "",
     "contact_cvr": "",
+    "notify_email": "",
     "logo_height": 32,
     "site_title": "",
     "payment_badges": [],
@@ -315,6 +316,7 @@ class SettingsIn(BaseModel):
     contact_postal_code: str = ""
     contact_city: str = ""
     contact_cvr: str = ""
+    notify_email: str = ""
     logo_height: int = 32
     site_title: str = ""
     payment_badges: List[str] = []
@@ -594,6 +596,12 @@ async def order_status(order_id: str):
                 if order.get("discount_code"):
                     await db.discount_codes.update_one({"code": order["discount_code"]}, {"$inc": {"used_count": 1}})
                 await ensure_enrollments(order)
+                if not order.get("admin_notified"):
+                    try:
+                        await notify_new_order(order)
+                        await db.orders.update_one({"id": order_id}, {"$set": {"admin_notified": True}})
+                    except Exception:
+                        logger.exception("Admin-notifikation fejlede")
                 order["status"] = "paid"
         except HTTPException:
             pass
@@ -624,7 +632,12 @@ async def quickpay_callback(request: Request):
                 await db.discount_codes.update_one({"code": order["discount_code"]}, {"$inc": {"used_count": 1}})
             await ensure_enrollments(order)
             await send_order_status_email({**order, "status": "paid"})
-        await db.orders.update_one({"order_number": order_number}, {"$set": {"status": "paid"}})
+            if not order.get("admin_notified"):
+                try:
+                    await notify_new_order(order)
+                except Exception:
+                    logger.exception("Admin-notifikation fejlede")
+        await db.orders.update_one({"order_number": order_number}, {"$set": {"status": "paid", "admin_notified": True}})
     else:
         await db.orders.update_one({"order_number": order_number}, {"$set": {"status": "payment_failed"}})
     return {"ok": True}
@@ -691,6 +704,17 @@ async def submit_contact(payload: ContactIn):
     doc = payload.model_dump()
     doc.update({"id": new_id(), "read": False, "created_at": now_iso()})
     await db.messages.insert_one(doc)
+    try:
+        import html as _html
+
+        await send_admin_notification(
+            f"Ny besked fra {payload.name}",
+            "<div style='font-family:Arial,sans-serif;max-width:560px;'>"
+            f"<h2>Ny kontaktbesked</h2><p><strong>{_html.escape(payload.name)}</strong> ({_html.escape(payload.email)})</p>"
+            f"<p>{_html.escape(payload.message).replace(chr(10), '<br/>')}</p></div>",
+        )
+    except Exception:
+        logger.exception("Admin-notifikation fejlede")
     doc.pop("_id", None)
     return {"ok": True}
 
@@ -1427,6 +1451,33 @@ async def render_order_template(text, order, settings):
     for k, v in repl.items():
         text = text.replace(k, v)
     return text
+
+
+async def send_admin_notification(subject, html_body):
+    settings = await get_settings()
+    to = settings.get("notify_email") or settings.get("contact_email")
+    if not to:
+        return False
+    return await send_email(to, subject, html_body)
+
+
+async def notify_new_order(order):
+    import html as _html
+
+    items_html = "".join(
+        f"<li>{_html.escape(i['name'])} × {i['quantity']} — {fmt_dkk(i['price'] * i['quantity'])}</li>" for i in order.get("items", [])
+    )
+    c = order.get("customer", {})
+    body = (
+        "<div style='font-family:Arial,sans-serif;max-width:560px;'>"
+        f"<h2>Ny ordre {_html.escape(str(order.get('order_number', '')))}</h2>"
+        f"<p><strong>{_html.escape(c.get('name', ''))}</strong> ({_html.escape(c.get('email', ''))})<br/>"
+        f"{_html.escape(c.get('address', ''))}, {_html.escape(c.get('postal_code', ''))} {_html.escape(c.get('city', ''))}</p>"
+        f"<ul>{items_html}</ul>"
+        f"<p>Fragt: {fmt_dkk(order.get('shipping', 0))}<br/>Total: <strong>{fmt_dkk(order.get('total', 0))}</strong></p>"
+        "</div>"
+    )
+    await send_admin_notification(f"Ny ordre {order.get('order_number', '')}", body)
 
 
 async def send_email(to, subject, html_body):

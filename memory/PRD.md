@@ -111,6 +111,12 @@
 - Test: 81/81 pytest grønne + Playwright-verificering af checkout-priser, admin-faner (Generelt/Footer/Integrationer) og fanetitel
 
 
+### Opdatering 16-08-2026: Cookie-samtykke + admin e-mail-notifikationer
+- **Cookie-banner** (/app/frontend/src/components/store/CookieBanner.jsx): dansk samtykke-banner i bunden af alle shopsider — "Accepter alle" / "Kun nødvendige", link til /side/privatlivspolitik (siden opretter bruger selv via Sider). Valg gemmes i localStorage (dm_cookie_consent) og huskes på tværs af besøg. data-testids: cookie-banner, cookie-accept-all, cookie-accept-necessary, cookie-policy-link
+- **Notifikations-e-mail**: ny indstilling notify_email (Indstillinger → Generelt). Admin modtager mail ved: (1) ny betalt ordre — både via QuickPay-callback OG takkeside-polling (admin_notified-flag forhindrer dubletter), (2) ny kontaktbesked. Tom = kontakt-e-mail bruges. Kræver SMTP under Integrationer; mail-fejl bryder aldrig checkout/callback (try/except + log)
+- Verificeret: 81/81 pytest + browser-test af banner (vis/valg/husk efter reload) + notify_email PUT/GET round-trip
+
+
 
 
 - **P0:** Bruger skal tilføje QUICKPAY_API_KEY + QUICKPAY_PRIVATE_KEY i /app/backend/.env (QuickPay Manager → Settings → Integration) + genstart backend — ellers virker betaling ikke

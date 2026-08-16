@@ -212,6 +212,11 @@ export default function SettingsPage() {
             <Label htmlFor="semail">Kontakt e-mail</Label>
             <Input id="semail" type="email" data-testid="settings-contact-email" value={form.contact_email} onChange={set("contact_email")} className="mt-1.5 rounded-sm" />
           </div>
+          <div>
+            <Label htmlFor="snotify">Notifikations-e-mail (ordre og beskeder)</Label>
+            <Input id="snotify" type="email" data-testid="settings-notify-email" value={form.notify_email || ""} onChange={set("notify_email")} placeholder={form.contact_email || "din@email.dk"} className="mt-1.5 rounded-sm" />
+            <p className="text-xs text-muted-foreground mt-1.5">Her modtager du besked om nye ordrer og kontaktbeskeder. Tom = kontakt-e-mailen bruges. Kræver SMTP opsat under Integrationer.</p>
+          </div>
           <div className="border border-border p-4 space-y-4" data-testid="shipping-settings">
             <p className="text-sm font-medium">Fragtmuligheder (GLS)</p>
             <div className="flex items-center justify-between gap-4 flex-wrap">
