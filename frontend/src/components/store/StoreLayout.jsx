@@ -4,6 +4,9 @@ import { ShoppingBag, Moon, List, X, CaretDown } from "@phosphor-icons/react";
 import { api, mediaUrl } from "@/lib/api";
 import { useCart } from "@/store/CartContext";
 import CookieBanner from "@/components/store/CookieBanner";
+import { FacebookLogo, InstagramLogo, TiktokLogo, YoutubeLogo, PinterestLogo, LinkedinLogo } from "@phosphor-icons/react";
+
+const SOCIAL_ICONS = { facebook: FacebookLogo, instagram: InstagramLogo, tiktok: TiktokLogo, youtube: YoutubeLogo, pinterest: PinterestLogo, linkedin: LinkedinLogo };
 
 function hexToHsl(hex) {
   let h = (hex || "").replace("#", "");
@@ -237,6 +240,21 @@ export default function StoreLayout() {
             </div>
           </div>
         </div>
+        {(settings?.social_links || []).some((s) => s.enabled && s.url) && (
+          <div className="max-w-7xl mx-auto px-6 lg:px-12 pb-8 flex items-center justify-center gap-6" data-testid="footer-social">
+            {settings.social_links
+              .filter((s) => s.enabled && s.url)
+              .map((s) => {
+                const Icon = SOCIAL_ICONS[s.platform];
+                if (!Icon) return null;
+                return (
+                  <a key={s.platform} href={s.url} target="_blank" rel="noopener noreferrer" data-testid={`social-link-${s.platform}`} aria-label={s.platform} className="text-muted-foreground hover:text-foreground transition-colors">
+                    <Icon weight="light" className="w-6 h-6" />
+                  </a>
+                );
+              })}
+          </div>
+        )}
         {(settings?.payment_badges || []).length > 0 && (
           <div className="max-w-7xl mx-auto px-6 lg:px-12 pb-6 flex flex-wrap items-center justify-center gap-4" data-testid="footer-payment-badges">
             {settings.payment_badges.map((src, i) => (

@@ -277,6 +277,7 @@ DEFAULT_SETTINGS = {
     "og_image": "",
     "analytics_snippet": "",
     "viabill_pricetag_id": "",
+    "social_links": [],
     "logo_height": 32,
     "site_title": "",
     "payment_badges": [],
@@ -325,6 +326,7 @@ class SettingsIn(BaseModel):
     og_image: str = ""
     analytics_snippet: str = ""
     viabill_pricetag_id: str = ""
+    social_links: List[dict] = []
     logo_height: int = 32
     site_title: str = ""
     payment_badges: List[str] = []
@@ -378,6 +380,7 @@ async def public_settings():
         "og_image": s.get("og_image", ""),
         "analytics_snippet": s.get("analytics_snippet", ""),
         "viabill_pricetag_id": s.get("viabill_pricetag_id", ""),
+        "social_links": s.get("social_links", []),
         "contact_city": s.get("contact_city", ""),
         "contact_cvr": s.get("contact_cvr", ""),
         "logo_height": s.get("logo_height", 32),

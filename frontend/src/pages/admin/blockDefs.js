@@ -118,6 +118,16 @@ export const BLOCK_TYPES = {
       { key: "columns", label: "Kolonner", type: "select", options: [{ id: "2", name: "2" }, { id: "3", name: "3" }, { id: "4", name: "4" }] },
     ],
   },
+  social_feed: {
+    label: "Socialt feed",
+    defaults: { heading: "Følg os", text: "", embed_snippet: "", items: [] },
+    fields: [
+      { key: "heading", label: "Overskrift", type: "text" },
+      { key: "text", label: "Tekst (valgfri)", type: "textarea" },
+      { key: "embed_snippet", label: "Embed-kode fra fx Elfsight/Curator (valgfri — vises først efter cookie-samtykke)", type: "textarea" },
+      { key: "items", label: "Manuelle opslag (bruges hvis der ikke er embed-kode)", type: "list", itemFields: [{ key: "image", label: "Billede-URL" }, { key: "link", label: "Link (valgfri)" }], itemDefaults: { image: "", link: "" } },
+    ],
+  },
   categories: {
     label: "Kategorier",
     defaults: { heading: "Udforsk sortimentet" },

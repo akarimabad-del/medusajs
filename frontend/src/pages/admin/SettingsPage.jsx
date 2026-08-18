@@ -31,6 +31,15 @@ export default function SettingsPage() {
   const [smtpForm, setSmtpForm] = useState({ smtp_host: "", smtp_port: 587, smtp_user: "", smtp_password: "", smtp_from_email: "", smtp_from_name: "" });
   const [smtpTestTo, setSmtpTestTo] = useState("");
   const [badgeUrl, setBadgeUrl] = useState("");
+
+  const SOCIALS = [
+    { id: "facebook", label: "Facebook" },
+    { id: "instagram", label: "Instagram" },
+    { id: "tiktok", label: "TikTok" },
+    { id: "youtube", label: "YouTube" },
+    { id: "pinterest", label: "Pinterest" },
+    { id: "linkedin", label: "LinkedIn" },
+  ];
   const [smtpTesting, setSmtpTesting] = useState(false);
   const logoRef = useRef(null);
   const faviconRef = useRef(null);
@@ -445,6 +454,28 @@ export default function SettingsPage() {
                 Tilføj
               </Button>
             </div>
+          </div>
+          <div className="border border-border p-4 space-y-3" data-testid="social-settings">
+            <p className="text-sm font-medium">Sociale medier</p>
+            <p className="text-xs text-muted-foreground">Udfyld linket og slå mediet til — kun aktive medier vises i footeren.</p>
+            {SOCIALS.map((sp) => {
+              const entry = (form.social_links || []).find((s) => s.platform === sp.id) || { platform: sp.id, url: "", enabled: false };
+              const update = (patch) =>
+                setForm((f) => {
+                  const links = [...(f.social_links || [])];
+                  const idx = links.findIndex((s) => s.platform === sp.id);
+                  if (idx >= 0) links[idx] = { ...links[idx], ...patch };
+                  else links.push({ platform: sp.id, url: "", enabled: false, ...patch });
+                  return { ...f, social_links: links };
+                });
+              return (
+                <div key={sp.id} className="flex items-center gap-3">
+                  <span className="w-24 text-sm shrink-0">{sp.label}</span>
+                  <Input data-testid={`social-url-${sp.id}`} value={entry.url} onChange={(e) => update({ url: e.target.value })} placeholder={`https://${sp.id}.com/…`} className="rounded-sm flex-1" />
+                  <Switch data-testid={`social-enabled-${sp.id}`} checked={!!entry.enabled} onCheckedChange={(v) => update({ enabled: v })} />
+                </div>
+              );
+            })}
           </div>
           <div className="bg-muted p-4 text-xs text-muted-foreground rounded-sm leading-relaxed">
             <strong>Sådan redigerer du resten af footeren:</strong><br />

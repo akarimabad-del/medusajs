@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight } from "@phosphor-icons/react";
 import { api, mediaUrl } from "@/lib/api";
@@ -35,6 +35,52 @@ function NewsletterForm() {
       <button type="submit" disabled={busy} data-testid="newsletter-submit" className="bg-primary text-primary-foreground px-6 py-3.5 text-sm tracking-wide">{busy ? "…" : "Tilmeld"}</button>
     </form>
   );
+}
+
+function SocialEmbed({ snippet }) {
+  const ref = useRef(null);
+  const [allowed, setAllowed] = useState(() => {
+    try {
+      return !!JSON.parse(localStorage.getItem("dm_cookie_consent") || "null")?.marketing;
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    const onChange = () => {
+      try {
+        setAllowed(!!JSON.parse(localStorage.getItem("dm_cookie_consent") || "null")?.marketing);
+      } catch {}
+    };
+    window.addEventListener("dm-consent-changed", onChange);
+    return () => window.removeEventListener("dm-consent-changed", onChange);
+  }, []);
+
+  useEffect(() => {
+    if (!allowed || !ref.current) return;
+    ref.current.innerHTML = "";
+    const parsed = new DOMParser().parseFromString(snippet, "text/html");
+    [...parsed.body.childNodes].forEach((node) => {
+      if (node.nodeName === "SCRIPT") {
+        const el = document.createElement("script");
+        [...node.attributes].forEach((a) => el.setAttribute(a.name, a.value));
+        el.textContent = node.textContent;
+        ref.current.appendChild(el);
+      } else {
+        ref.current.appendChild(node.cloneNode(true));
+      }
+    });
+  }, [allowed, snippet]);
+
+  if (!allowed) {
+    return (
+      <p className="text-sm text-muted-foreground text-center" data-testid="social-embed-consent">
+        Feedet vises, når du har accepteret cookies.
+      </p>
+    );
+  }
+  return <div ref={ref} data-testid="social-embed" />;
 }
 
 export default function BlockRenderer({ blocks }) {
@@ -148,6 +194,31 @@ function Block({ block }) {
           ))}
         </section>
       );
+    case "social_feed": {
+      const feedItems = d.items || [];
+      return (
+        <section key={block.id} className="max-w-7xl mx-auto px-6 lg:px-12 py-14" data-testid="block-social-feed">
+          {d.heading && <h2 className="font-serif text-3xl tracking-tighter font-light text-center mb-2">{d.heading}</h2>}
+          {d.text && <p className="text-muted-foreground text-center text-sm mb-8">{d.text}</p>}
+          {d.embed_snippet ? (
+            <SocialEmbed snippet={d.embed_snippet} />
+          ) : feedItems.length > 0 ? (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              {feedItems.map((item, i) => {
+                const img = <img src={mediaUrl(item.image)} alt="" className="w-full aspect-square object-cover hover:opacity-90 transition-opacity" />;
+                return item.link ? (
+                  <a key={i} href={item.link} target="_blank" rel="noopener noreferrer" data-testid={`social-feed-item-${i}`}>{img}</a>
+                ) : (
+                  <div key={i} data-testid={`social-feed-item-${i}`}>{img}</div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground text-center">Tilføj opslag eller en embed-kode i side-editoren.</p>
+          )}
+        </section>
+      );
+    }
     case "newsletter":
       return (
         <section data-testid="block-newsletter" className="bg-muted py-16 md:py-20 px-6 text-center">

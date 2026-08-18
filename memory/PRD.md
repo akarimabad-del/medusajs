@@ -131,6 +131,13 @@
 - Test: 81/81 pytest + API E2E (3 stk → 104,95 gratis; 6 stk → 2× gratis; 2 stk → 0; 50%-kampagne → 157,43; best-vinner-logik; checkout-ordre med campaign_discount) + browser (admin-dialog, kurv-linje, checkout-linje). Testkampagner slettet
 
 
+### Opdatering 18-08-2026 (aften): Sociale medier — links + feed-blok
+- **Social-links**: social_links[] i settings (platform/url/enabled for Facebook, Instagram, TikTok, YouTube, Pinterest, LinkedIn). Admin-styring under Indstillinger → Footer → "Sociale medier" (URL-felt + til/fra pr. medie). StoreLayout viser aktive ikoner centreret i footeren (data-testid="footer-social", social-link-{platform})
+- **Social feed-blok**: ny bloktype social_feed i page builderen (blockDefs + BlockRenderer). To tilstande: (1) embed_snippet — kode fra fx Elfsight/Curator injiceres med script-eksekvering og vises KUN efter cookie-samtykke (SocialEmbed-komponent, lytter på dm-consent-changed); (2) manuelle opslag — liste med billede-URL + valgfrit link, renderes som 2/4-kolonners grid. Blokken er IKKE tilføjet forsiden (bruger tilføjer selv via Sider → forside)
+- Test: 81/81 pytest + browser (admin-sektion, footer-ikoner 1/1/0 med korrekt href, feed-blok på forside med 2 opslag). Testdata ryddet op
+- Læring: pytest-suiten overskriver settings-doc ved kørsel — settings-testdata skal sættes EFTER testkørsel, eller verificeres uden samtidig pytest
+
+
 
 
 
