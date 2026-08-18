@@ -1,25 +1,43 @@
 services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:-:80}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+
   mongo:
     image: mongo:7
     restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-dariusmoon}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?Angiv MONGO_PASSWORD i .env}
     volumes:
       - mongo_data:/data/db
-    ports:
-      - "27017:27017"
 
   backend:
     build: ./backend
     restart: unless-stopped
     environment:
-      MONGO_URL: mongodb://mongo:27017
+      MONGO_URL: mongodb://${MONGO_USER:-dariusmoon}:${MONGO_PASSWORD}@mongo:27017
       DB_NAME: dariusmoon
-      CORS_ORIGINS: "*"
-      JWT_SECRET: ${JWT_SECRET:-skift-mig-til-en-lang-tilfaeldig-hemmelig-streng}
-      ADMIN_EMAIL: ${ADMIN_EMAIL:-akarimabad@gmail.com}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-DariusMoon2026!}
-      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
-    ports:
-      - "8001:8001"
+      CORS_ORIGINS: ${PUBLIC_URL}
+      JWT_SECRET: ${JWT_SECRET:?Angiv JWT_SECRET i .env}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Angiv ADMIN_EMAIL i .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Angiv ADMIN_PASSWORD i .env}
+      PUBLIC_URL: ${PUBLIC_URL:?Angiv PUBLIC_URL i .env}
+      QUICKPAY_API_KEY: ${QUICKPAY_API_KEY:-}
+      QUICKPAY_PRIVATE_KEY: ${QUICKPAY_PRIVATE_KEY:-}
+      QUICKPAY_BASE_URL: ${QUICKPAY_BASE_URL:-https://api.quickpay.net}
+      QUICKPAY_API_VERSION: ${QUICKPAY_API_VERSION:-v10}
     depends_on:
       - mongo
 
@@ -27,12 +45,12 @@ services:
     build:
       context: ./frontend
       args:
-        REACT_APP_BACKEND_URL: ${PUBLIC_URL:-http://localhost:3000}
+        REACT_APP_BACKEND_URL: ${PUBLIC_URL}
     restart: unless-stopped
-    ports:
-      - "3000:80"
     depends_on:
       - backend
 
 volumes:
   mongo_data:
+  caddy_data:
+  caddy_config:

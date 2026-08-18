@@ -1,13 +1,31 @@
 # Kør Darius Moon-shoppen lokalt på Windows med Docker
 
+Skal du installere shoppen på en server i stedet? Se **DEPLOY-VPS.md** (guide til fx Hetzner med automatisk HTTPS).
+
 ## Forudsætninger
 1. Installér **Docker Desktop** til Windows: https://www.docker.com/products/docker-desktop/
 2. Start Docker Desktop (vent til hvalen i proceslinjen er grøn/stabil).
 
-## Start shoppen
+## Konfiguration (første gang)
 1. Download/udpak hele projektmappen (den med `docker-compose.yml`, `backend/` og `frontend/`).
 2. Åbn mappen i Stifinder, klik i adresselinjen, skriv `cmd` og tryk Enter.
-3. Kør:
+3. Kopiér konfigurationsfilen og ret den til:
+
+```
+copy .env.example .env
+notepad .env
+```
+
+Udfyld som minimum disse felter i `.env`:
+- `MONGO_PASSWORD` — lang tilfældig adgangskode (kun bogstaver og tal)
+- `JWT_SECRET` — lang tilfældig streng
+- `ADMIN_EMAIL` — din e-mail
+- `ADMIN_PASSWORD` — din adgangskode til adminpanelet
+- `PUBLIC_URL=http://localhost`
+
+Lad `DOMAIN` stå tom lokalt — så kører shoppen på `http://localhost` uden HTTPS.
+
+## Start shoppen
 
 ```
 docker compose up --build
@@ -20,11 +38,9 @@ docker compose up
 ```
 
 ## Brug shoppen
-- **Shoppen:** http://localhost:3000
-- **Adminpanel:** http://localhost:3000/admin/login
-  - E-mail: `akarimabad@gmail.com`
-  - Adgangskode: `DariusMoon2026!` (skift den under Indstillinger → Konto)
-- **API:** http://localhost:8001/api
+- **Shoppen:** http://localhost
+- **Adminpanel:** http://localhost/admin/login (brug e-mail/adgangskode fra `.env`)
+- **API:** http://localhost/api
 
 ## Stop shoppen
 Tryk `Ctrl+C` i terminalen, eller kør:
@@ -39,22 +55,10 @@ Dine data (produkter, ordrer, sider) gemmes i Docker-volumet `mongo_data` og ove
 docker compose down -v
 ```
 
-## Ændre admin-konto eller porte
-Opret en fil ved siden af `docker-compose.yml` der hedder `.env`:
-
-```
-ADMIN_EMAIL=din@email.dk
-ADMIN_PASSWORD=din-sikre-adgangskode
-JWT_SECRET=en-meget-lang-tilfaeldig-streng-her
-PUBLIC_URL=http://localhost:3000
-```
-
-og genstart med `docker compose up --build`.
-
 ## QuickPay på lokal maskine
 QuickPay-nøgler tilføjes i adminpanelet under Indstillinger → Integrationer (ikke via Docker).
-Bemærk: QuickPay-callbacks kan ikke nå `localhost` — test betaling lokalt ved at gennemføre betalingen i QuickPay-vinduet; ordrestatus opdateres når takkesiden indlæses. Til produktion skal shoppen ligge på en offentlig URL.
+Bemærk: QuickPay-callbacks kan ikke nå `localhost` — test betaling lokalt ved at gennemføre betalingen i QuickPay-vinduet; ordrestatus opdateres når takkesiden indlæses. Til produktion skal shoppen ligge på en offentlig URL (se DEPLOY-VPS.md).
 
 ## Problemer?
-- **Port 3000/8001/27017 optaget:** stop det program der bruger porten, eller ændr porten i `docker-compose.yml` (fx `"3001:80"`).
+- **Port 80 optaget:** stop det program der bruger porten (fx IIS), eller ændr Caddys porte i `docker-compose.yml` (fx `"8080:80"` og brug http://localhost:8080)
 - **Genstart fra bunden:** `docker compose down -v && docker compose up --build`

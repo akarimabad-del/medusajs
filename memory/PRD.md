@@ -182,6 +182,14 @@
 - Test: 88/88 pytest grønne (1 skipped) + browser E2E bestået. Test-gavekort deaktiveret efterfølgende
 
 
+### Opdatering 18-08-2026 (sen eftermiddag): VPS-produktionsopsætning (Hetzner)
+- **docker-compose.yml omskrevet til produktion**: Caddy 2 reverse proxy forrest (automatisk HTTPS via Let's Encrypt, porte 80/443), MongoDB 7 med root-auth (IKKE eksponeret offentligt), backend + frontend kun interne i Docker-netværket. Alle hemmeligheder kræves via .env (fejler hurtigt hvis de mangler): MONGO_PASSWORD, JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD, PUBLIC_URL
+- **Nye filer**: Caddyfile (reverse_proxy frontend:80, DOMAIN fra env, standard :80 til lokal test), .env.example (skabelon med forklaringer), DEPLOY-VPS.md (komplet dansk Hetzner-guide: DNS A-record, Docker-install, ufw-firewall, .env-opsætning, compose up, backup med mongodump, opdaterings-flow)
+- **DOCKER-LOKALT.md opdateret** til ny compose (kræver nu .env, shoppen svarer på http://localhost port 80 via Caddy, API på /api)
+- QuickPay-nøgler kan indtastes i adminpanelet (Integrationer) uden rebuild — .env-felterne er valgfrie
+- Deployment-tjek (statisk analyse): PASS — ingen hardcoded secrets, korrekte porte, idempotent seed
+
+
 - **P0:** Bruger skal tilføje QUICKPAY_API_KEY + QUICKPAY_PRIVATE_KEY i /app/backend/.env (QuickPay Manager → Settings → Integration) + genstart backend — ellers virker betaling ikke
 - **P1:** E-mail-notifikation ved ny ordre/kontaktbesked (fx Resend)
 - **P1:** Import af produkter fra eksisterende WooCommerce (CSV-eksport/import)
