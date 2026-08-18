@@ -62,3 +62,17 @@ Bemærk: QuickPay-callbacks kan ikke nå `localhost` — test betaling lokalt ve
 ## Problemer?
 - **Port 80 optaget:** stop det program der bruger porten (fx IIS), eller ændr Caddys porte i `docker-compose.yml` (fx `"8080:80"` og brug http://localhost:8080)
 - **Genstart fra bunden:** `docker compose down -v && docker compose up --build`
+
+## Opdatering fra en ældre Docker-version (hent ny kode fra GitHub)
+
+1. Hent den nye kode: `git pull` (eller download zip igen og erstat filerne — men BEHOLD din `.env` hvis du har en)
+2. Opret `.env` hvis du ikke har en: `copy .env.example .env` og udfyld den — den nye opsætning **kræver** `.env`, ellers starter den ikke
+3. Byg og start igen: `docker compose up --build`
+
+**Vigtigt hvis du vil bevare dine eksisterende data:** Den nye opsætning bruger adgangskode på MongoDB, men din gamle database er oprettet uden. Opret derfor brugeren i den gamle database INDEN du skifter til den nye compose (mens den gamle stadig kører):
+
+```
+docker compose exec mongo mongosh --eval "db.getSiblingDB('admin').createUser({user:'dariusmoon', pwd:'SAMME-SOM-MONGO_PASSWORD-I-ENV', roles:[{role:'root', db:'admin'}]})"
+```
+
+Hvis dine lokale data er ligegyldige (kun testdata), er det nemmeste bare at starte forfra: `docker compose down -v && docker compose up --build` — så seedes demodata igen.
