@@ -503,9 +503,98 @@ async def next_order_number():
     return f"DM-{n}"
 
 
+class CampaignIn(BaseModel):
+    name: str
+    active: bool = True
+    type: str = "buy_x_get_free"  # buy_x_get_free | percent_off
+    applies_to: str = "all"  # all | category | products
+    category: str = ""
+    product_ids: List[str] = []
+    buy_quantity: int = Field(default=3, ge=2, le=100)
+    free_quantity: int = Field(default=1, ge=1, le=10)
+    percent: float = Field(default=0.0, ge=0, le=100)
+
+
+def campaign_applies(camp, item):
+    if camp.get("applies_to") == "category":
+        return item.get("category") == camp.get("category")
+    if camp.get("applies_to") == "products":
+        return item.get("product_id") in (camp.get("product_ids") or [])
+    return True
+
+
+def compute_campaign_discount(detailed_items, campaigns):
+    best = (0.0, "")
+    for camp in campaigns:
+        if not camp.get("active", True):
+            continue
+        eligible = [i for i in detailed_items if campaign_applies(camp, i)]
+        qty = sum(i["quantity"] for i in eligible)
+        if camp.get("type") == "percent_off":
+            if qty >= camp.get("buy_quantity", 2) and camp.get("percent", 0) > 0:
+                amount = sum(i["price"] * i["quantity"] for i in eligible)
+                d = round(amount * camp["percent"] / 100, 2)
+                if d > best[0]:
+                    best = (d, camp["name"])
+        else:
+            buy = camp.get("buy_quantity", 3)
+            free = camp.get("free_quantity", 1)
+            sets = qty // buy
+            if sets > 0:
+                units = sorted(i["price"] for i in eligible for _ in range(i["quantity"]))
+                d = round(sum(units[: sets * free]), 2)
+                if d > best[0]:
+                    best = (d, camp["name"])
+    return best
+
+
+class CampaignCalcIn(BaseModel):
+    items: List[CartItem] = Field(min_length=1)
+
+
+@api.post("/campaigns/calculate")
+async def calculate_campaign(payload: CampaignCalcIn):
+    detailed = []
+    for item in payload.items:
+        p = await db.products.find_one({"id": item.product_id, "active": True}, {"_id": 0})
+        if not p:
+            raise HTTPException(400, "Ukendt produkt i kurven")
+        detailed.append({"product_id": p["id"], "name": p["name"], "price": p.get("sale_price") or p["price"], "quantity": item.quantity, "category": p.get("category", "")})
+    campaigns = await db.campaigns.find({"active": True}, {"_id": 0}).to_list(100)
+    discount, name = compute_campaign_discount(detailed, campaigns)
+    return {"discount": discount, "campaign_name": name}
+
+
+@api.get("/admin/campaigns")
+async def admin_list_campaigns(admin=Depends(get_admin)):
+    return await db.campaigns.find({}, {"_id": 0}).sort("created_at", -1).to_list(200)
+
+
+@api.post("/admin/campaigns")
+async def admin_create_campaign(payload: CampaignIn, admin=Depends(get_admin)):
+    doc = payload.model_dump()
+    doc.update({"id": new_id(), "created_at": now_iso()})
+    await db.campaigns.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api.put("/admin/campaigns/{cid}")
+async def admin_update_campaign(cid: str, payload: CampaignIn, admin=Depends(get_admin)):
+    await db.campaigns.update_one({"id": cid}, {"$set": payload.model_dump()})
+    return await db.campaigns.find_one({"id": cid}, {"_id": 0})
+
+
+@api.delete("/admin/campaigns/{cid}")
+async def admin_delete_campaign(cid: str, admin=Depends(get_admin)):
+    await db.campaigns.delete_one({"id": cid})
+    return {"ok": True}
+
+
 @api.post("/checkout")
 async def create_checkout(payload: CheckoutIn):
     items = []
+    detailed = []
     subtotal = 0.0
     for item in payload.items:
         p = await db.products.find_one({"id": item.product_id, "active": True}, {"_id": 0})
@@ -514,13 +603,19 @@ async def create_checkout(payload: CheckoutIn):
         price = p.get("sale_price") or p["price"]
         subtotal += price * item.quantity
         items.append({"product_id": p["id"], "name": p["name"], "price": price, "quantity": item.quantity})
+        detailed.append({**items[-1], "category": p.get("category", "")})
+
+    campaigns = await db.campaigns.find({"active": True}).to_list(100)
+    campaign_discount, campaign_name = compute_campaign_discount(detailed, campaigns)
+    discounted_base = subtotal - campaign_discount
 
     discount_code = ""
     discount = 0.0
     if payload.discount_code:
-        dc = await get_valid_discount(payload.discount_code, subtotal)
+        dc = await get_valid_discount(payload.discount_code, discounted_base)
         discount_code = dc["code"]
-        discount = calc_discount(dc, subtotal)
+        discount = calc_discount(dc, discounted_base)
+    total_discount = campaign_discount + discount
 
     settings = await get_settings()
     method = payload.shipping_method
@@ -532,7 +627,7 @@ async def create_checkout(payload: CheckoutIn):
         raise HTTPException(400, "Hjemmelevering er ikke tilgængelig")
     if method == "pakkeshop" and not payload.pakkeshop:
         raise HTTPException(400, "Vælg en pakkeshop")
-    discounted = subtotal - discount
+    discounted = subtotal - total_discount
     if method == "pakkeshop":
         free_over = settings.get("free_shipping_over", 499.0)
         shipping = 0.0 if discounted >= free_over else settings.get("shipping_pakkeshop_price", 49.0)
@@ -548,7 +643,9 @@ async def create_checkout(payload: CheckoutIn):
         "items": items,
         "subtotal": round(subtotal, 2),
         "discount_code": discount_code,
-        "discount": round(discount, 2),
+        "discount": round(total_discount, 2),
+        "campaign_name": campaign_name,
+        "campaign_discount": round(campaign_discount, 2),
         "shipping": round(shipping, 2),
         "total": round(total, 2),
         "currency": "DKK",

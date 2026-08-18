@@ -21,12 +21,13 @@ export default function CheckoutPage() {
   const [searchingShops, setSearchingShops] = useState(false);
   const [discountInput, setDiscountInput] = useState("");
   const [appliedDiscount, setAppliedDiscount] = useState(null);
+  const [campaign, setCampaign] = useState({ discount: 0, campaign_name: "" });
   const [applyingDiscount, setApplyingDiscount] = useState(false);
 
   const applyDiscount = async () => {
     setApplyingDiscount(true);
     try {
-      const r = await api.post("/discounts/validate", { code: discountInput.trim(), subtotal });
+      const r = await api.post("/discounts/validate", { code: discountInput.trim(), subtotal: Math.max(0, subtotal - campaign.discount) });
       setAppliedDiscount(r.data);
       toast.success(`Rabatkode ${r.data.code} anvendt`);
     } catch (err) {
@@ -54,13 +55,24 @@ export default function CheckoutPage() {
   }, []);
 
   useEffect(() => {
+    if (items.length === 0) return;
+    const t = setTimeout(() => {
+      api
+        .post("/campaigns/calculate", { items: items.map((i) => ({ product_id: i.product.id, quantity: i.quantity })) })
+        .then((r) => setCampaign(r.data))
+        .catch(() => setCampaign({ discount: 0, campaign_name: "" }));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [items]);
+
+  useEffect(() => {
     if (!settings) return;
     if (method === "home" && settings.shipping_home_enabled === false && settings.shipping_pakkeshop_enabled !== false) setMethod("pakkeshop");
     if (method === "pakkeshop" && settings.shipping_pakkeshop_enabled === false && settings.shipping_home_enabled !== false) setMethod("home");
   }, [settings]);
 
   const discountAmount = appliedDiscount?.discount || 0;
-  const discountedSubtotal = Math.max(0, subtotal - discountAmount);
+  const discountedSubtotal = Math.max(0, subtotal - campaign.discount - discountAmount);
   const homeEnabled = settings?.shipping_home_enabled !== false;
   const pakkeshopEnabled = settings?.shipping_pakkeshop_enabled !== false;
   const freeOver = settings?.free_shipping_over ?? 499;
@@ -256,6 +268,9 @@ export default function CheckoutPage() {
             </div>
             <div className="border-t border-border pt-4 space-y-2 text-sm">
               <div className="flex justify-between"><span className="text-muted-foreground">Subtotal</span><span>{dkk(subtotal)}</span></div>
+              {campaign.discount > 0 && (
+                <div className="flex justify-between text-green-700"><span>Kampagne ({campaign.campaign_name})</span><span data-testid="campaign-discount">-{dkk(campaign.discount)}</span></div>
+              )}
               {appliedDiscount && (
                 <div className="flex justify-between text-green-700"><span>Rabat ({appliedDiscount.code})</span><span data-testid="discount-amount">-{dkk(discountAmount)}</span></div>
               )}

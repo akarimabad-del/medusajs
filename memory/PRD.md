@@ -123,6 +123,14 @@
 - **ViaBill PriceTag**: felt "ViaBill PriceTag ID" under Indstillinger → Integrationer → QuickPay (viabill_pricetag_id i settings). ViaBillPriceTag.jsx renderer officiel markup (data-view=product, data-price i DKK hovedenhed, script https://pricetag.viabill.com/script/{ID} indlæses én gang, cookiesEnabled følger cookie-samtykke). Kræver brugerens PriceTag-ID fra My ViaBill + "Support dynamic pages" aktiveret
 - Test: 81/81 pytest + browser-verificering (SEO-sektion, PriceTag-felt, admin nyhedsbrev-side, meta description, consent-gating, E2E tilmelding med succesbesked + dedupe)
 
+### Opdatering 18-08-2026 (senere): Betingede kampagner (conditional discounts)
+- **Kampagnemotor**: Ny admin-side /admin/kampagner ("Kampagner" i menuen). Admin opretter automatiske tilbud uden rabatkode med fuld selv-konfiguration: navn, aktiv til/fra, type ("Køb X, få Y gratis (billigste)" ELLER "Procentrabat ved min. antal"), målretning (alle produkter / en kategori / valgte produkter med chip-picker), antal X, gratis-antalt Y eller procent
+- **Beregning**: compute_campaign_discount() i server.py — billigste enheder gratis ved buy_x_get_free (sets = antal // X), procent af berettigede varer ved percent_off; bedste kampagne vinder (stackes ikke); rabatkode lægges derefter oven på den kampagne-reducerede subtotal. Fragt og gratis-pakkeshop-grænse beregnes på subtotal MINUS kampagne+rabatkode
+- **Endpoints**: POST /api/campaigns/calculate (offentlig preview til kurv/checkout), CRUD /api/admin/campaigns. Ordren gemmer campaign_name + campaign_discount; discount-feltet = kampagne+kode samlet (mail-skabeloner virker uændret)
+- **Frontend**: CartPage og CheckoutPage viser grøn kampagnelinje "Kampagne (navn) -X kr." (data-testids: cart-campaign, campaign-discount) med live-genberegning ved ændringer
+- Test: 81/81 pytest + API E2E (3 stk → 104,95 gratis; 6 stk → 2× gratis; 2 stk → 0; 50%-kampagne → 157,43; best-vinner-logik; checkout-ordre med campaign_discount) + browser (admin-dialog, kurv-linje, checkout-linje). Testkampagner slettet
+
+
 
 
 

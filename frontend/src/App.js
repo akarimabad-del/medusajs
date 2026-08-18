@@ -30,6 +30,7 @@ import Discounts from "@/pages/admin/Discounts";
 import Users from "@/pages/admin/Users";
 import Emails from "@/pages/admin/Emails";
 import Newsletter from "@/pages/admin/Newsletter";
+import Campaigns from "@/pages/admin/Campaigns";
 import AdminCourses from "@/pages/admin/Courses";
 import CourseEditor from "@/pages/admin/CourseEditor";
 
@@ -69,6 +70,7 @@ function App() {
                 <Route path="brugere" element={<Users />} />
                 <Route path="emails" element={<Emails />} />
                 <Route path="nyhedsbrev" element={<Newsletter />} />
+                <Route path="kampagner" element={<Campaigns />} />
                 <Route path="kurser" element={<AdminCourses />} />
                 <Route path="kurser/:id" element={<CourseEditor />} />
               </Route>

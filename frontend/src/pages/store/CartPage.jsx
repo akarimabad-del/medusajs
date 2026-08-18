@@ -1,10 +1,23 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Minus, Plus, Trash, ArrowRight } from "@phosphor-icons/react";
-import { dkk, mediaUrl } from "@/lib/api";
+import { api, dkk, mediaUrl } from "@/lib/api";
 import { useCart } from "@/store/CartContext";
 
 export default function CartPage() {
   const { items, setQuantity, remove, subtotal } = useCart();
+  const [campaign, setCampaign] = useState({ discount: 0, campaign_name: "" });
+
+  useEffect(() => {
+    if (items.length === 0) return;
+    const t = setTimeout(() => {
+      api
+        .post("/campaigns/calculate", { items: items.map((i) => ({ product_id: i.product.id, quantity: i.quantity })) })
+        .then((r) => setCampaign(r.data))
+        .catch(() => setCampaign({ discount: 0, campaign_name: "" }));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [items]);
 
   if (items.length === 0) {
     return (
@@ -60,13 +73,19 @@ export default function CartPage() {
               <span className="text-muted-foreground">Subtotal</span>
               <span data-testid="cart-subtotal">{dkk(subtotal)}</span>
             </div>
+            {campaign.discount > 0 && (
+              <div className="flex justify-between text-sm mb-3 text-green-700" data-testid="cart-campaign">
+                <span>Kampagne ({campaign.campaign_name})</span>
+                <span>-{dkk(campaign.discount)}</span>
+              </div>
+            )}
             <div className="flex justify-between text-sm mb-6">
               <span className="text-muted-foreground">Fragt</span>
               <span>Beregnes ved checkout</span>
             </div>
             <div className="border-t border-border pt-4 flex justify-between font-semibold mb-8">
               <span>Total</span>
-              <span>{dkk(subtotal)}</span>
+              <span data-testid="cart-total">{dkk(Math.max(0, subtotal - campaign.discount))}</span>
             </div>
             <Link
               to="/checkout"
