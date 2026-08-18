@@ -176,6 +176,12 @@
 
 
 
+### Opdatering 18-08-2026 (sen eftermiddag): Gavekort + pakkeløsninger verificeret
+- **Bugfix (rodårsag)**: CheckoutPage.jsx brugte `<Button>` til gavekort-knappen uden import — hele checkout-siden crashede med "Button is not defined", så giftcard-input aldrig renderede. Import tilføjet; checkout virker igen
+- **Verificeret E2E i browser**: vare i kurv → checkout → gavekort DM-XXXX indløses → grøn linje "Gavekort -198,95 kr." → total korrekt 0,00 kr. (129,95 vare + 69 fragt dækket af 500 kr. gavekort)
+- Test: 88/88 pytest grønne (1 skipped) + browser E2E bestået. Test-gavekort deaktiveret efterfølgende
+
+
 - **P0:** Bruger skal tilføje QUICKPAY_API_KEY + QUICKPAY_PRIVATE_KEY i /app/backend/.env (QuickPay Manager → Settings → Integration) + genstart backend — ellers virker betaling ikke
 - **P1:** E-mail-notifikation ved ny ordre/kontaktbesked (fx Resend)
 - **P1:** Import af produkter fra eksisterende WooCommerce (CSV-eksport/import)

@@ -5,10 +5,11 @@ import { api, dkk, mediaUrl, formatApiError } from "@/lib/api";
 import { useCart } from "@/store/CartContext";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 
 export default function CheckoutPage() {
-  const { items, subtotal, clear } = useCart();
+  const { items, subtotal, clear, bundle } = useCart();
   const navigate = useNavigate();
   const [settings, setSettings] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -21,7 +22,10 @@ export default function CheckoutPage() {
   const [searchingShops, setSearchingShops] = useState(false);
   const [discountInput, setDiscountInput] = useState("");
   const [appliedDiscount, setAppliedDiscount] = useState(null);
-  const [campaign, setCampaign] = useState({ discount: 0, campaign_name: "" });
+  const [campaign, setCampaign] = useState({ discount: 0, campaign_name: "", bundle_discount: 0, bundle_title: "" });
+  const [giftInput, setGiftInput] = useState("");
+  const [appliedGift, setAppliedGift] = useState(null);
+  const [giftBusy, setGiftBusy] = useState(false);
   const [applyingDiscount, setApplyingDiscount] = useState(false);
 
   const applyDiscount = async () => {
@@ -58,12 +62,12 @@ export default function CheckoutPage() {
     if (items.length === 0) return;
     const t = setTimeout(() => {
       api
-        .post("/campaigns/calculate", { items: items.map((i) => ({ product_id: i.product.id, quantity: i.quantity })) })
+        .post("/campaigns/calculate", { items: items.map((i) => ({ product_id: i.product.id, quantity: i.quantity })), bundle_id: bundle?.id || "" })
         .then((r) => setCampaign(r.data))
-        .catch(() => setCampaign({ discount: 0, campaign_name: "" }));
+        .catch(() => setCampaign({ discount: 0, campaign_name: "", bundle_discount: 0, bundle_title: "" }));
     }, 250);
     return () => clearTimeout(t);
-  }, [items]);
+  }, [items, bundle]);
 
   useEffect(() => {
     if (!settings) return;
@@ -81,7 +85,22 @@ export default function CheckoutPage() {
     : method === "pakkeshop"
       ? discountedSubtotal >= freeOver ? 0 : (settings.shipping_pakkeshop_price ?? 49)
       : (settings.shipping_home_price ?? 69);
-  const total = shipping === null ? discountedSubtotal : discountedSubtotal + shipping;
+  const applyGift = async () => {
+    if (!giftInput.trim()) return;
+    setGiftBusy(true);
+    try {
+      const r = await api.post("/giftcards/validate", { code: giftInput.trim() });
+      setAppliedGift(r.data);
+      toast.success(`Gavekort anvendt — saldo ${dkk(r.data.balance)}`);
+    } catch (err) {
+      toast.error(formatApiError(err));
+    } finally {
+      setGiftBusy(false);
+    }
+  };
+
+  const giftApplied = appliedGift ? Math.min(appliedGift.balance, discountedSubtotal + (shipping || 0)) : 0;
+  const total = shipping === null ? Math.max(0, discountedSubtotal - giftApplied) : Math.max(0, discountedSubtotal + shipping - giftApplied);
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -100,6 +119,8 @@ export default function CheckoutPage() {
         shipping_method: method,
         pakkeshop: method === "pakkeshop" ? selectedShop : null,
         discount_code: appliedDiscount?.code || undefined,
+        bundle_id: bundle?.id || "",
+        giftcard_code: appliedGift?.code || "",
       });
       clear();
       window.location.assign(r.data.payment_url);
@@ -266,10 +287,31 @@ export default function CheckoutPage() {
               </div>
               {appliedDiscount && <p className="text-xs text-green-700 mt-2" data-testid="discount-applied">Rabatkode {appliedDiscount.code} anvendt</p>}
             </div>
+            <div className="border-t border-border pt-5" data-testid="giftcard-box">
+              <Label htmlFor="giftcard">Gavekort</Label>
+              <div className="flex gap-2 mt-1.5">
+                <Input id="giftcard" data-testid="giftcard-input" placeholder="DM-XXXX-XXXX-XXXX" value={giftInput} onChange={(e) => setGiftInput(e.target.value)} disabled={!!appliedGift} className="rounded-sm font-mono" />
+                <Button type="button" variant="outline" data-testid="giftcard-apply" onClick={applyGift} disabled={giftBusy || !!appliedGift} className="rounded-sm">
+                  {giftBusy ? "…" : "Anvend"}
+                </Button>
+              </div>
+              {appliedGift && (
+                <p className="text-xs text-green-700 mt-2" data-testid="giftcard-applied">
+                  Gavekort {appliedGift.code} anvendt — {dkk(giftApplied)} trækkes fra{" "}
+                  <button type="button" data-testid="giftcard-remove" onClick={() => setAppliedGift(null)} className="underline underline-offset-2 hover:text-destructive transition-colors">fjern</button>
+                </p>
+              )}
+            </div>
             <div className="border-t border-border pt-4 space-y-2 text-sm">
               <div className="flex justify-between"><span className="text-muted-foreground">Subtotal</span><span>{dkk(subtotal)}</span></div>
+              {campaign.bundle_discount > 0 && (
+                <div className="flex justify-between text-green-700"><span>Pakke ({campaign.bundle_title})</span><span data-testid="bundle-discount">-{dkk(campaign.bundle_discount)}</span></div>
+              )}
               {campaign.discount > 0 && (
                 <div className="flex justify-between text-green-700"><span>Kampagne ({campaign.campaign_name})</span><span data-testid="campaign-discount">-{dkk(campaign.discount)}</span></div>
+              )}
+              {giftApplied > 0 && (
+                <div className="flex justify-between text-green-700"><span>Gavekort</span><span data-testid="giftcard-discount">-{dkk(giftApplied)}</span></div>
               )}
               {appliedDiscount && (
                 <div className="flex justify-between text-green-700"><span>Rabat ({appliedDiscount.code})</span><span data-testid="discount-amount">-{dkk(discountAmount)}</span></div>

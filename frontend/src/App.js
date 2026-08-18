@@ -34,6 +34,11 @@ import Campaigns from "@/pages/admin/Campaigns";
 import AccountPage from "@/pages/store/AccountPage";
 import OrderDetailPage from "@/pages/store/OrderDetailPage";
 import ResetPasswordPage from "@/pages/store/ResetPasswordPage";
+import GiftCardPage from "@/pages/store/GiftCardPage";
+import BundlesPage from "@/pages/store/BundlesPage";
+import BundleDetail from "@/pages/store/BundleDetail";
+import Bundles from "@/pages/admin/Bundles";
+import GiftCards from "@/pages/admin/GiftCards";
 import { CustomerAuthProvider } from "@/store/CustomerAuthContext";
 import AdminCourses from "@/pages/admin/Courses";
 import CourseEditor from "@/pages/admin/CourseEditor";
@@ -60,6 +65,9 @@ function App() {
                 <Route path="/min-konto" element={<AccountPage />} />
                 <Route path="/min-konto/ordre/:id" element={<OrderDetailPage />} />
                 <Route path="/nulstil-adgangskode" element={<ResetPasswordPage />} />
+                <Route path="/gavekort" element={<GiftCardPage />} />
+                <Route path="/pakker" element={<BundlesPage />} />
+                <Route path="/pakker/:slug" element={<BundleDetail />} />
               </Route>
               <Route path="/admin/login" element={<Login />} />
               <Route path="/admin" element={<AdminLayout />}>
@@ -79,6 +87,8 @@ function App() {
                 <Route path="emails" element={<Emails />} />
                 <Route path="nyhedsbrev" element={<Newsletter />} />
                 <Route path="kampagner" element={<Campaigns />} />
+                <Route path="pakker" element={<Bundles />} />
+                <Route path="gavekort" element={<GiftCards />} />
                 <Route path="kurser" element={<AdminCourses />} />
                 <Route path="kurser/:id" element={<CourseEditor />} />
               </Route>

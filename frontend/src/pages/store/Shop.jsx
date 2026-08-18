@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { MagnifyingGlass, X } from "@phosphor-icons/react";
-import { api } from "@/lib/api";
+import { api, dkk } from "@/lib/api";
 import { mediaUrl } from "@/lib/api";
 import ProductCard from "@/components/store/ProductCard";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -67,6 +67,7 @@ export default function Shop() {
   const category = searchParams.get("kategori") || "";
   const [settings, setSettings] = useState(null);
   const [products, setProducts] = useState(null);
+  const [bundles, setBundles] = useState([]);
   const [categories, setCategories] = useState([]);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("newest");
@@ -74,6 +75,7 @@ export default function Shop() {
   useEffect(() => {
     api.get("/settings/public").then((r) => setSettings(r.data)).catch(() => {});
     api.get("/categories").then((r) => setCategories(r.data)).catch(() => {});
+    api.get("/bundles").then((r) => setBundles(r.data)).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -100,6 +102,31 @@ export default function Shop() {
         <h1 className="font-serif text-4xl sm:text-5xl tracking-tighter font-light mb-4">{heading}</h1>
         {settings?.shop_intro && (
           <p className="text-muted-foreground leading-relaxed max-w-2xl mb-10" data-testid="shop-intro">{settings.shop_intro}</p>
+        )}
+
+        {bundles.length > 0 && (
+          <div className="mb-12" data-testid="shop-bundles">
+            <p className="text-xs tracking-[0.2em] uppercase font-semibold mb-4">Pakkeløsninger — spar ved at købe samlet</p>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {bundles.map((b) => (
+                <Link key={b.id} to={`/pakker/${b.slug}`} data-testid={`shop-bundle-${b.slug}`} className="group border border-border bg-card p-5 flex items-center gap-4 hover:shadow-md transition-shadow">
+                  <div className="w-16 h-16 bg-muted overflow-hidden shrink-0">
+                    {(b.image || b.products?.[0]?.images?.[0]) && (
+                      <img src={mediaUrl(b.image || b.products[0].images[0])} alt="" className="w-full h-full object-cover" />
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="font-medium text-sm truncate">{b.title}</p>
+                    <p className="text-xs text-muted-foreground">{b.products?.length || 0} produkter</p>
+                    <div className="flex items-baseline gap-2 mt-1">
+                      <span className="font-semibold text-sm">{dkk(b.final_price)}</span>
+                      {b.saving > 0 && <span className="text-xs text-green-700">Spar {dkk(b.saving)}</span>}
+                    </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
         )}
 
         <div className="flex flex-col md:flex-row md:items-center gap-4 mb-8 mt-8">

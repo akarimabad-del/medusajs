@@ -556,6 +556,7 @@ DEFAULT_SETTINGS = {
     "analytics_snippet": "",
     "viabill_pricetag_id": "",
     "social_links": [],
+    "giftcard_amounts": [100.0, 250.0, 500.0],
     "logo_height": 32,
     "site_title": "",
     "payment_badges": [],
@@ -605,6 +606,7 @@ class SettingsIn(BaseModel):
     analytics_snippet: str = ""
     viabill_pricetag_id: str = ""
     social_links: List[dict] = []
+    giftcard_amounts: List[float] = [100.0, 250.0, 500.0]
     logo_height: int = 32
     site_title: str = ""
     payment_badges: List[str] = []
@@ -659,6 +661,7 @@ async def public_settings():
         "analytics_snippet": s.get("analytics_snippet", ""),
         "viabill_pricetag_id": s.get("viabill_pricetag_id", ""),
         "social_links": s.get("social_links", []),
+        "giftcard_amounts": s.get("giftcard_amounts", [100.0, 250.0, 500.0]),
         "contact_city": s.get("contact_city", ""),
         "contact_cvr": s.get("contact_cvr", ""),
         "logo_height": s.get("logo_height", 32),
@@ -746,6 +749,8 @@ class CheckoutIn(BaseModel):
     shipping_method: str = "home"
     pakkeshop: Optional[dict] = None
     discount_code: Optional[str] = None
+    bundle_id: str = ""
+    giftcard_code: str = ""
 
 
 async def get_qp_keys():
@@ -782,6 +787,307 @@ async def next_order_number():
         except ValueError:
             pass
     return f"DM-{n}"
+
+
+# ---------- Gift cards + Bundles ----------
+
+
+def new_giftcard_code():
+    import secrets
+
+    return "DM-" + "-".join(secrets.token_hex(2).upper() for _ in range(3))
+
+
+async def send_giftcard_email(gc, settings):
+    to = gc.get("recipient_email") or gc.get("buyer_email")
+    if not to:
+        return
+    import html as _html
+
+    shop = settings.get("shop_name", "Darius Moon")
+    msg = f"<p style='font-style:italic;color:#57534e;'>\"{_html.escape(gc['message'])}\"</p>" if gc.get("message") else ""
+    await send_email(
+        to,
+        f"Du har fået et gavekort til {shop}",
+        "<div style='font-family:Arial,sans-serif;max-width:560px;'>"
+        f"<h2>Gavekort til {shop}</h2>"
+        f"<p>Fra: {_html.escape(gc.get('sender_name') or 'En der holder af dig')}</p>"
+        + msg
+        + f"<div style='border:1px solid #d6d3d1;padding:24px;text-align:center;margin:20px 0;'>"
+        f"<p style='font-size:13px;color:#78716c;margin:0;'>GAVEKORT-KODE</p>"
+        f"<p style='font-size:26px;letter-spacing:2px;font-family:monospace;margin:8px 0;'>{gc['code']}</p>"
+        f"<p style='font-size:20px;margin:0;'>Værdi: {fmt_dkk(gc['balance'])}</p></div>"
+        f"<p style='font-size:13px;color:#57534e;'>Indløs koden i checkout på {PUBLIC_URL}. Gavekortet kan bruges over flere køb, indtil saldoen er brugt.</p></div>",
+    )
+
+
+class GiftCardPurchaseIn(BaseModel):
+    amount: float
+    sender_name: str
+    sender_email: str
+    recipient_name: str = ""
+    recipient_email: str = ""
+    message: str = ""
+
+
+@api.post("/giftcards")
+async def purchase_giftcard(payload: GiftCardPurchaseIn):
+    settings = await get_settings()
+    allowed = [float(a) for a in (settings.get("giftcard_amounts") or [100, 250, 500])]
+    amount = round(float(payload.amount), 2)
+    if amount not in allowed:
+        raise HTTPException(400, "Ugyldigt gavekort-beløb")
+    if not payload.sender_name.strip():
+        raise HTTPException(400, "Udfyld dit navn")
+    for em, lbl in ((payload.sender_email, "din e-mail"), (payload.recipient_email, "modtagerens e-mail")):
+        if em:
+            local, _, domain = em.partition("@")
+            if not local or "." not in domain:
+                raise HTTPException(400, f"Ugyldig {lbl}")
+    order_number = await next_order_number()
+    order = {
+        "id": new_id(),
+        "order_number": order_number,
+        "customer": {"name": payload.sender_name.strip(), "email": payload.sender_email.lower().strip(), "phone": "", "address": "-", "postal_code": "0000", "city": "-"},
+        "items": [{"product_id": "giftcard", "name": f"Gavekort {fmt_dkk(amount)}", "price": amount, "quantity": 1}],
+        "subtotal": amount,
+        "discount": 0.0,
+        "shipping": 0.0,
+        "total": amount,
+        "status": "pending",
+        "is_giftcard": True,
+        "giftcard": {
+            "amount": amount,
+            "recipient_name": payload.recipient_name.strip(),
+            "recipient_email": payload.recipient_email.lower().strip(),
+            "message": payload.message.strip(),
+        },
+        "discount_code": "",
+        "course_ids": [],
+        "shipping_method": "home",
+        "pakkeshop": None,
+        "quickpay_id": None,
+        "qp_payment_link": None,
+        "created_at": now_iso(),
+    }
+    await db.orders.insert_one(order)
+    order.pop("_id", None)
+    await db.customers.update_one(
+        {"email": order["customer"]["email"]},
+        {"$set": {"name": order["customer"]["name"], "email": order["customer"]["email"]}, "$inc": {"orders_count": 1, "total_spent": amount}, "$setOnInsert": {"created_at": now_iso()}},
+        upsert=True,
+    )
+    qp_api_key, _ = await get_qp_keys()
+    if not qp_api_key:
+        raise HTTPException(400, "QuickPay er ikke konfigureret endnu. Tilføj API-nøgler under Indstillinger → Integrationer.")
+    payment = await qp_request("POST", "/payments", {"order_id": order_number, "currency": "DKK"})
+    link = await qp_request(
+        "PUT",
+        f"/payments/{payment['id']}/link",
+        {"amount": to_ore(amount), "language": "da", "continue_url": f"{PUBLIC_URL}/tak/{order['id']}", "cancel_url": f"{PUBLIC_URL}/gavekort", "callback_url": f"{PUBLIC_URL}/api/quickpay/callback", "auto_capture": True},
+    )
+    await db.orders.update_one({"id": order["id"]}, {"$set": {"quickpay_id": payment["id"], "qp_payment_link": link["url"]}})
+    return {"payment_url": link["url"]}
+
+
+@api.post("/giftcards/validate")
+async def validate_giftcard(payload: dict):
+    code = str(payload.get("code", "")).strip().upper()
+    gc = await db.giftcards.find_one({"code": code, "active": True}, {"_id": 0, "redemptions": 0})
+    if not gc:
+        raise HTTPException(400, "Gavekortet blev ikke fundet eller er deaktiveret")
+    return {"code": gc["code"], "balance": gc.get("balance", 0.0)}
+
+
+@api.get("/admin/giftcards")
+async def admin_list_giftcards(admin=Depends(get_admin)):
+    return await db.giftcards.find({}, {"_id": 0}).sort("created_at", -1).to_list(500)
+
+
+class GiftCardCreateIn(BaseModel):
+    amount: float
+    recipient_name: str = ""
+    recipient_email: str = ""
+    message: str = ""
+
+
+@api.post("/admin/giftcards")
+async def admin_create_giftcard(payload: GiftCardCreateIn, admin=Depends(get_admin)):
+    if payload.amount <= 0:
+        raise HTTPException(400, "Beløbet skal være over 0 kr.")
+    doc = {
+        "id": new_id(),
+        "code": new_giftcard_code(),
+        "initial_amount": round(payload.amount, 2),
+        "balance": round(payload.amount, 2),
+        "buyer_email": "",
+        "sender_name": "Butikken",
+        "recipient_name": payload.recipient_name.strip(),
+        "recipient_email": payload.recipient_email.lower().strip(),
+        "message": payload.message.strip(),
+        "active": True,
+        "redemptions": [],
+        "order_id": None,
+        "created_at": now_iso(),
+    }
+    await db.giftcards.insert_one(doc)
+    doc.pop("_id", None)
+    if doc["recipient_email"]:
+        try:
+            settings = await get_settings()
+            await send_giftcard_email(doc, settings)
+        except Exception:
+            logger.exception("Gavekort-mail fejlede")
+    return doc
+
+
+class GiftCardPatchIn(BaseModel):
+    active: bool
+
+
+@api.patch("/admin/giftcards/{gid}")
+async def admin_patch_giftcard(gid: str, payload: GiftCardPatchIn, admin=Depends(get_admin)):
+    await db.giftcards.update_one({"id": gid}, {"$set": {"active": payload.active}})
+    return {"ok": True}
+
+
+async def ensure_giftcards(order):
+    """Opret gavekort for betalte gavekort-ordrer (idempotent)."""
+    for item in order.get("items", []):
+        if item.get("product_id") != "giftcard":
+            continue
+        if await db.giftcards.find_one({"order_id": order["id"]}):
+            continue
+        meta = order.get("giftcard", {})
+        amount = item["price"] * item.get("quantity", 1)
+        doc = {
+            "id": new_id(),
+            "code": new_giftcard_code(),
+            "initial_amount": amount,
+            "balance": amount,
+            "buyer_email": order["customer"]["email"],
+            "sender_name": order["customer"]["name"],
+            "recipient_name": meta.get("recipient_name", ""),
+            "recipient_email": meta.get("recipient_email", ""),
+            "message": meta.get("message", ""),
+            "active": True,
+            "redemptions": [],
+            "order_id": order["id"],
+            "created_at": now_iso(),
+        }
+        await db.giftcards.insert_one(doc)
+        try:
+            settings = await get_settings()
+            await send_giftcard_email(doc, settings)
+        except Exception:
+            logger.exception("Gavekort-mail fejlede for ordre %s", order.get("order_number"))
+
+
+async def redeem_giftcard(order):
+    """Træk gavekort-beløb fra saldo ved betalt ordre (idempotent)."""
+    code = order.get("giftcard_code")
+    amount = order.get("giftcard_amount", 0.0)
+    if not code or amount <= 0:
+        return
+    gc = await db.giftcards.find_one({"code": code})
+    if not gc or any(r.get("order_id") == order["id"] for r in gc.get("redemptions", [])):
+        return
+    new_balance = round(max(0.0, gc.get("balance", 0.0) - amount), 2)
+    await db.giftcards.update_one(
+        {"code": code},
+        {"$set": {"balance": new_balance}, "$push": {"redemptions": {"order_id": order["id"], "amount": amount, "at": now_iso()}}},
+    )
+
+
+class BundleIn(BaseModel):
+    title: str
+    slug: str = ""
+    description: str = ""
+    image: str = ""
+    product_ids: List[str] = Field(min_length=2)
+    price_type: str = "fixed"  # fixed | percent
+    bundle_price: float = 0.0
+    discount_percent: float = 0.0
+    active: bool = True
+
+
+def compute_bundle_discount(detailed_items, bundle):
+    """Returnerer (discount, ok). Kræver at alle pakke-produkter er i kurven (min. 1 stk.)."""
+    bset = set(bundle.get("product_ids") or [])
+    bundle_items = [i for i in detailed_items if i["product_id"] in bset]
+    if not bset or {i["product_id"] for i in bundle_items} != bset:
+        return 0.0, False
+    bundle_sum = sum(i["price"] for i in bundle_items)
+    if bundle.get("price_type") == "percent":
+        return round(bundle_sum * bundle.get("discount_percent", 0) / 100, 2), True
+    return round(max(0.0, bundle_sum - bundle.get("bundle_price", 0.0)), 2), True
+
+
+async def bundle_public(b):
+    b.pop("_id", None)
+    products = await db.products.find({"id": {"$in": b.get("product_ids", [])}, "active": True}, {"_id": 0, "description": 0, "stock": 0}).to_list(50)
+    b["products"] = products
+    normal = sum((p.get("sale_price") or p["price"]) for p in products)
+    b["normal_price"] = round(normal, 2)
+    if b.get("price_type") == "percent":
+        b["final_price"] = round(normal * (100 - b.get("discount_percent", 0)) / 100, 2)
+    else:
+        b["final_price"] = round(min(normal, b.get("bundle_price", normal)), 2)
+    b["saving"] = round(max(0.0, normal - b["final_price"]), 2)
+    return b
+
+
+@api.get("/bundles")
+async def list_bundles():
+    if not await db.settings.find_one({"id": "settings", "courses_enabled": True}):
+        pass
+    bundles = await db.bundles.find({"active": True}).to_list(100)
+    return [await bundle_public(b) for b in bundles]
+
+
+@api.get("/bundles/{slug}")
+async def get_bundle(slug: str):
+    b = await db.bundles.find_one({"slug": slug, "active": True})
+    if not b:
+        raise HTTPException(404, "Pakke ikke fundet")
+    return await bundle_public(b)
+
+
+@api.get("/admin/bundles")
+async def admin_list_bundles(admin=Depends(get_admin)):
+    return await db.bundles.find({}, {"_id": 0}).sort("created_at", -1).to_list(200)
+
+
+@api.post("/admin/bundles")
+async def admin_create_bundle(payload: BundleIn, admin=Depends(get_admin)):
+    if payload.price_type == "percent" and not (0 < payload.discount_percent <= 90):
+        raise HTTPException(400, "Procentrabat skal være mellem 0 og 90")
+    if payload.price_type == "fixed" and payload.bundle_price <= 0:
+        raise HTTPException(400, "Pakkepris skal være over 0 kr.")
+    count = await db.products.count_documents({"id": {"$in": payload.product_ids}})
+    if count != len(set(payload.product_ids)):
+        raise HTTPException(400, "Ukendt produkt i pakken")
+    doc = payload.model_dump()
+    doc["id"] = new_id()
+    doc["slug"] = slugify(doc["slug"] or doc["title"])
+    doc["created_at"] = now_iso()
+    await db.bundles.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api.put("/admin/bundles/{bid}")
+async def admin_update_bundle(bid: str, payload: BundleIn, admin=Depends(get_admin)):
+    data = payload.model_dump()
+    data["slug"] = slugify(data["slug"] or data["title"])
+    await db.bundles.update_one({"id": bid}, {"$set": data})
+    return await db.bundles.find_one({"id": bid}, {"_id": 0})
+
+
+@api.delete("/admin/bundles/{bid}")
+async def admin_delete_bundle(bid: str, admin=Depends(get_admin)):
+    await db.bundles.delete_one({"id": bid})
+    return {"ok": True}
 
 
 class CampaignIn(BaseModel):
@@ -831,6 +1137,7 @@ def compute_campaign_discount(detailed_items, campaigns):
 
 class CampaignCalcIn(BaseModel):
     items: List[CartItem] = Field(min_length=1)
+    bundle_id: str = ""
 
 
 @api.post("/campaigns/calculate")
@@ -841,9 +1148,21 @@ async def calculate_campaign(payload: CampaignCalcIn):
         if not p:
             raise HTTPException(400, "Ukendt produkt i kurven")
         detailed.append({"product_id": p["id"], "name": p["name"], "price": p.get("sale_price") or p["price"], "quantity": item.quantity, "category": p.get("category", "")})
+    bundle_discount = 0.0
+    bundle_title = ""
+    calc_items = detailed
+    if payload.bundle_id:
+        bundle = await db.bundles.find_one({"id": payload.bundle_id, "active": True})
+        if bundle:
+            bundle_discount, bundle_ok = compute_bundle_discount(detailed, bundle)
+            if bundle_ok:
+                bundle_title = bundle["title"]
+                calc_items = [i for i in detailed if i["product_id"] not in set(bundle.get("product_ids", []))]
+            else:
+                bundle_discount = 0.0
     campaigns = await db.campaigns.find({"active": True}, {"_id": 0}).to_list(100)
-    discount, name = compute_campaign_discount(detailed, campaigns)
-    return {"discount": discount, "campaign_name": name}
+    discount, name = compute_campaign_discount(calc_items, campaigns)
+    return {"discount": discount, "campaign_name": name, "bundle_discount": bundle_discount, "bundle_title": bundle_title, "total_discount": round(discount + bundle_discount, 2)}
 
 
 @api.get("/admin/campaigns")
@@ -886,9 +1205,22 @@ async def create_checkout(payload: CheckoutIn):
         items.append({"product_id": p["id"], "name": p["name"], "price": price, "quantity": item.quantity})
         detailed.append({**items[-1], "category": p.get("category", "")})
 
+    bundle_discount = 0.0
+    bundle_title = ""
+    campaign_items = detailed
+    if payload.bundle_id:
+        bundle = await db.bundles.find_one({"id": payload.bundle_id, "active": True})
+        if not bundle:
+            raise HTTPException(400, "Pakken blev ikke fundet")
+        bundle_discount, bundle_ok = compute_bundle_discount(detailed, bundle)
+        if not bundle_ok:
+            raise HTTPException(400, "Kurven mangler produkter fra pakken")
+        bundle_title = bundle["title"]
+        campaign_items = [i for i in detailed if i["product_id"] not in set(bundle.get("product_ids", []))]
+
     campaigns = await db.campaigns.find({"active": True}).to_list(100)
-    campaign_discount, campaign_name = compute_campaign_discount(detailed, campaigns)
-    discounted_base = subtotal - campaign_discount
+    campaign_discount, campaign_name = compute_campaign_discount(campaign_items, campaigns)
+    discounted_base = subtotal - bundle_discount - campaign_discount
 
     discount_code = ""
     discount = 0.0
@@ -896,7 +1228,7 @@ async def create_checkout(payload: CheckoutIn):
         dc = await get_valid_discount(payload.discount_code, discounted_base)
         discount_code = dc["code"]
         discount = calc_discount(dc, discounted_base)
-    total_discount = campaign_discount + discount
+    total_discount = campaign_discount + discount + bundle_discount
 
     settings = await get_settings()
     method = payload.shipping_method
@@ -914,7 +1246,18 @@ async def create_checkout(payload: CheckoutIn):
         shipping = 0.0 if discounted >= free_over else settings.get("shipping_pakkeshop_price", 49.0)
     else:
         shipping = settings.get("shipping_home_price", 69.0)
-    total = discounted + shipping
+    gift_applied = 0.0
+    giftcard_code = ""
+    if payload.giftcard_code:
+        code = payload.giftcard_code.strip().upper()
+        gc = await db.giftcards.find_one({"code": code, "active": True})
+        if not gc:
+            raise HTTPException(400, "Gavekortet blev ikke fundet eller er deaktiveret")
+        gift_applied = round(min(gc.get("balance", 0.0), discounted + shipping), 2)
+        if gift_applied <= 0:
+            raise HTTPException(400, "Gavekortet er brugt op")
+        giftcard_code = code
+    total = discounted + shipping - gift_applied
 
     order_number = await next_order_number()
     order = {
@@ -927,6 +1270,11 @@ async def create_checkout(payload: CheckoutIn):
         "discount": round(total_discount, 2),
         "campaign_name": campaign_name,
         "campaign_discount": round(campaign_discount, 2),
+        "bundle_id": payload.bundle_id or None,
+        "bundle_title": bundle_title,
+        "bundle_discount": round(bundle_discount, 2),
+        "giftcard_code": giftcard_code,
+        "giftcard_amount": round(gift_applied, 2),
         "shipping": round(shipping, 2),
         "total": round(total, 2),
         "currency": "DKK",
@@ -986,6 +1334,8 @@ async def order_status(order_id: str):
                 if order.get("discount_code"):
                     await db.discount_codes.update_one({"code": order["discount_code"]}, {"$inc": {"used_count": 1}})
                 await ensure_enrollments(order)
+                await ensure_giftcards(order)
+                await redeem_giftcard(order)
                 if not order.get("admin_notified"):
                     try:
                         await notify_new_order(order)
@@ -1021,6 +1371,8 @@ async def quickpay_callback(request: Request):
             if order.get("discount_code"):
                 await db.discount_codes.update_one({"code": order["discount_code"]}, {"$inc": {"used_count": 1}})
             await ensure_enrollments(order)
+            await ensure_giftcards(order)
+            await redeem_giftcard(order)
             await send_order_status_email({**order, "status": "paid"})
             if not order.get("admin_notified"):
                 try:
@@ -1069,6 +1421,8 @@ async def admin_update_order_status(oid: str, payload: OrderStatusIn, admin=Depe
     updated = await db.orders.find_one({"id": oid}, {"_id": 0})
     if payload.status == "paid":
         await ensure_enrollments(updated)
+        await ensure_giftcards(updated)
+        await redeem_giftcard(updated)
     await send_order_status_email(updated)
     if warning:
         updated["warning"] = warning

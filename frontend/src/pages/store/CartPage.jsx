@@ -5,19 +5,19 @@ import { api, dkk, mediaUrl } from "@/lib/api";
 import { useCart } from "@/store/CartContext";
 
 export default function CartPage() {
-  const { items, setQuantity, remove, subtotal } = useCart();
-  const [campaign, setCampaign] = useState({ discount: 0, campaign_name: "" });
+  const { items, setQuantity, remove, subtotal, bundle, removeBundle } = useCart();
+  const [campaign, setCampaign] = useState({ discount: 0, campaign_name: "", bundle_discount: 0, bundle_title: "", total_discount: 0 });
 
   useEffect(() => {
     if (items.length === 0) return;
     const t = setTimeout(() => {
       api
-        .post("/campaigns/calculate", { items: items.map((i) => ({ product_id: i.product.id, quantity: i.quantity })) })
+        .post("/campaigns/calculate", { items: items.map((i) => ({ product_id: i.product.id, quantity: i.quantity })), bundle_id: bundle?.id || "" })
         .then((r) => setCampaign(r.data))
-        .catch(() => setCampaign({ discount: 0, campaign_name: "" }));
+        .catch(() => setCampaign({ discount: 0, campaign_name: "", bundle_discount: 0, bundle_title: "", total_discount: 0 }));
     }, 250);
     return () => clearTimeout(t);
-  }, [items]);
+  }, [items, bundle]);
 
   if (items.length === 0) {
     return (
@@ -73,6 +73,14 @@ export default function CartPage() {
               <span className="text-muted-foreground">Subtotal</span>
               <span data-testid="cart-subtotal">{dkk(subtotal)}</span>
             </div>
+            {campaign.bundle_discount > 0 && (
+              <div className="flex justify-between text-sm mb-3 text-green-700" data-testid="cart-bundle">
+                <span className="flex items-center gap-2">Pakke ({campaign.bundle_title})
+                  <button type="button" data-testid="cart-remove-bundle" onClick={removeBundle} className="text-xs text-muted-foreground underline underline-offset-2 hover:text-destructive transition-colors">fjern</button>
+                </span>
+                <span>-{dkk(campaign.bundle_discount)}</span>
+              </div>
+            )}
             {campaign.discount > 0 && (
               <div className="flex justify-between text-sm mb-3 text-green-700" data-testid="cart-campaign">
                 <span>Kampagne ({campaign.campaign_name})</span>
@@ -85,7 +93,7 @@ export default function CartPage() {
             </div>
             <div className="border-t border-border pt-4 flex justify-between font-semibold mb-8">
               <span>Total</span>
-              <span data-testid="cart-total">{dkk(Math.max(0, subtotal - campaign.discount))}</span>
+              <span data-testid="cart-total">{dkk(Math.max(0, subtotal - (campaign.total_discount ?? campaign.discount)))}</span>
             </div>
             <Link
               to="/checkout"
