@@ -12,12 +12,63 @@ import { toast } from "sonner";
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 const EMPTY = { title: "", slug: "", description: "", image: "", price: "", published: true, sections: [] };
+const newLesson = () => ({ id: uid(), title: "Ny lektion", youtube_url: "", text: "", files: [] });
+const newSub = () => ({ id: uid(), title: "Nyt undermodul", lessons: [] });
+const newSection = () => ({ id: uid(), title: "Nyt modul", lessons: [], subsections: [], quiz: [] });
+const newQuestion = () => ({ id: uid(), question: "", options: ["", ""], correct: 0 });
+
+function LessonFields({ lesson, onChange, onDelete, onUploadFile, testid }) {
+  const fileRef = useRef(null);
+  return (
+    <div className="border border-border p-4 space-y-3" data-testid={testid}>
+      <div className="flex items-center gap-3">
+        <Input data-testid={`${testid}-title`} value={lesson.title} onChange={(e) => onChange({ title: e.target.value })} className="rounded-sm h-9 text-sm flex-1" placeholder="Lektionstitel" />
+        <button type="button" data-testid={`${testid}-delete`} onClick={onDelete} className="p-1.5 text-muted-foreground hover:text-destructive transition-colors">
+          <Trash className="w-4 h-4" />
+        </button>
+      </div>
+      <div>
+        <Label className="text-xs text-muted-foreground">YouTube URL</Label>
+        <Input data-testid={`${testid}-youtube`} placeholder="https://www.youtube.com/watch?v=…" value={lesson.youtube_url} onChange={(e) => onChange({ youtube_url: e.target.value })} className="mt-1 rounded-sm h-9 text-sm" />
+      </div>
+      <div>
+        <Label className="text-xs text-muted-foreground">Tekst / noter</Label>
+        <Textarea rows={3} value={lesson.text} onChange={(e) => onChange({ text: e.target.value })} className="mt-1 rounded-sm text-sm" />
+      </div>
+      <div>
+        <Label className="text-xs text-muted-foreground">Filer (delt med kursisten)</Label>
+        <div className="mt-1 space-y-2">
+          {(lesson.files || []).map((f, fi) => (
+            <div key={fi} className="flex items-center gap-2 text-sm border border-border px-3 py-2">
+              <span className="flex-1 truncate">{f.name || f.url}</span>
+              <button type="button" onClick={() => onChange({ files: lesson.files.filter((_, j) => j !== fi) })} className="text-muted-foreground hover:text-destructive transition-colors">
+                <Trash className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ))}
+          <Button type="button" variant="outline" size="sm" data-testid={`${testid}-file-upload`} onClick={() => fileRef.current?.click()} className="rounded-sm">
+            <Upload className="w-3.5 h-3.5 mr-1" /> Upload fil
+          </Button>
+          <input
+            ref={fileRef}
+            type="file"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) onUploadFile(file);
+              e.target.value = "";
+            }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function CourseEditor() {
   const { id } = useParams();
   const navigate = useNavigate();
   const imageRef = useRef(null);
-  const fileRefs = useRef({});
   const [form, setForm] = useState(EMPTY);
   const [busy, setBusy] = useState(false);
 
@@ -25,12 +76,17 @@ export default function CourseEditor() {
     if (id && id !== "ny") {
       api.get("/admin/courses").then((r) => {
         const c = r.data.find((x) => x.id === id);
-        if (c) setForm({ ...c, price: c.price || "" });
+        if (c) setForm({ ...c, price: c.price || "", sections: (c.sections || []).map((s) => ({ subsections: [], quiz: [], ...s })) });
       }).catch(() => {});
     }
   }, [id]);
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const setSection = (si, patch) => set("sections", form.sections.map((s, i) => (i === si ? { ...s, ...patch } : s)));
+  const setSub = (si, bi, patch) =>
+    set("sections", form.sections.map((s, i) => (i === si ? { ...s, subsections: (s.subsections || []).map((sub, j) => (j === bi ? { ...sub, ...patch } : sub)) } : s)));
+  const setQuizQ = (si, qi, patch) =>
+    set("sections", form.sections.map((s, i) => (i === si ? { ...s, quiz: (s.quiz || []).map((q, j) => (j === qi ? { ...q, ...patch } : q)) } : s)));
 
   const upload = async (file, cb) => {
     if (!file) return;
@@ -45,9 +101,9 @@ export default function CourseEditor() {
     }
   };
 
-  const setSection = (si, patch) => set("sections", form.sections.map((s, i) => (i === si ? { ...s, ...patch } : s)));
-  const setLesson = (si, li, patch) =>
-    set("sections", form.sections.map((s, i) => (i === si ? { ...s, lessons: s.lessons.map((l, j) => (j === li ? { ...l, ...patch } : l)) } : s)));
+  const uploadFile = (file, lesson, applyFiles) => {
+    upload(file, (url) => applyFiles({ files: [...(lesson.files || []), { name: file.name, url }] }));
+  };
 
   const save = async (e) => {
     e.preventDefault();
@@ -114,70 +170,96 @@ export default function CourseEditor() {
 
         <div className="space-y-4" data-testid="sections-editor">
           <div className="flex items-center justify-between">
-            <h2 className="font-semibold">Sektioner og lektioner</h2>
-            <Button type="button" variant="outline" size="sm" data-testid="add-section" onClick={() => set("sections", [...form.sections, { id: uid(), title: "Ny sektion", lessons: [] }])} className="rounded-sm">
-              <Plus className="w-3.5 h-3.5 mr-1" /> Tilføj sektion
+            <div>
+              <h2 className="font-semibold">Moduler, undermoduler og lektioner</h2>
+              <p className="text-xs text-muted-foreground mt-0.5">Modul → undermodul → lektion. Hvert modul kan have quiz-spørgsmål, og kursister kan stille spørgsmål (Q&A) og skrive kommentarer pr. modul.</p>
+            </div>
+            <Button type="button" variant="outline" size="sm" data-testid="add-section" onClick={() => set("sections", [...form.sections, newSection()])} className="rounded-sm shrink-0">
+              <Plus className="w-3.5 h-3.5 mr-1" /> Tilføj modul
             </Button>
           </div>
 
           {form.sections.map((s, si) => (
             <div key={s.id} className="bg-card border border-border" data-testid={`section-${si}`}>
-              <div className="flex items-center gap-3 px-4 py-3 border-b border-border bg-muted/50">
+              <div className="flex items-center gap-2 px-4 py-3 border-b border-border bg-muted/50 flex-wrap">
                 <Input data-testid={`section-title-${si}`} value={s.title} onChange={(e) => setSection(si, { title: e.target.value })} className="rounded-sm h-9 text-sm font-medium max-w-xs" />
                 <div className="flex-1" />
-                <Button type="button" variant="outline" size="sm" data-testid={`add-lesson-${si}`} onClick={() => setSection(si, { lessons: [...s.lessons, { id: uid(), title: "Ny lektion", youtube_url: "", text: "", files: [] }] })} className="rounded-sm">
+                <Button type="button" variant="outline" size="sm" data-testid={`add-lesson-${si}`} onClick={() => setSection(si, { lessons: [...(s.lessons || []), newLesson()] })} className="rounded-sm">
                   <Plus className="w-3.5 h-3.5 mr-1" /> Lektion
+                </Button>
+                <Button type="button" variant="outline" size="sm" data-testid={`add-subsection-${si}`} onClick={() => setSection(si, { subsections: [...(s.subsections || []), newSub()] })} className="rounded-sm">
+                  <Plus className="w-3.5 h-3.5 mr-1" /> Undermodul
+                </Button>
+                <Button type="button" variant="outline" size="sm" data-testid={`add-quiz-${si}`} onClick={() => setSection(si, { quiz: [...(s.quiz || []), newQuestion()] })} className="rounded-sm">
+                  <Plus className="w-3.5 h-3.5 mr-1" /> Spørgsmål
                 </Button>
                 <button type="button" data-testid={`delete-section-${si}`} onClick={() => set("sections", form.sections.filter((_, i) => i !== si))} className="p-1.5 text-muted-foreground hover:text-destructive transition-colors">
                   <Trash className="w-4 h-4" />
                 </button>
               </div>
               <div className="p-4 space-y-3">
-                {s.lessons.length === 0 && <p className="text-xs text-muted-foreground">Ingen lektioner endnu.</p>}
-                {s.lessons.map((l, li) => (
-                  <div key={l.id} className="border border-border p-4 space-y-3" data-testid={`lesson-${si}-${li}`}>
+                {(s.lessons || []).map((l, li) => (
+                  <LessonFields
+                    key={l.id}
+                    lesson={l}
+                    testid={`lesson-${si}-${li}`}
+                    onChange={(patch) => setSection(si, { lessons: s.lessons.map((x, j) => (j === li ? { ...x, ...patch } : x)) })}
+                    onDelete={() => setSection(si, { lessons: s.lessons.filter((_, j) => j !== li) })}
+                    onUploadFile={(file) => uploadFile(file, l, (fp) => setSection(si, { lessons: s.lessons.map((x, j) => (j === li ? { ...x, ...fp } : x)) }))}
+                  />
+                ))}
+                {(s.subsections || []).map((sub, bi) => (
+                  <div key={sub.id} className="border border-dashed border-border p-4 space-y-3" data-testid={`subsection-${si}-${bi}`}>
                     <div className="flex items-center gap-3">
-                      <Input data-testid={`lesson-title-${si}-${li}`} value={l.title} onChange={(e) => setLesson(si, li, { title: e.target.value })} className="rounded-sm h-9 text-sm flex-1" placeholder="Lektionstitel" />
-                      <button type="button" data-testid={`delete-lesson-${si}-${li}`} onClick={() => setSection(si, { lessons: s.lessons.filter((_, j) => j !== li) })} className="p-1.5 text-muted-foreground hover:text-destructive transition-colors">
+                      <Input data-testid={`subsection-title-${si}-${bi}`} value={sub.title} onChange={(e) => setSub(si, bi, { title: e.target.value })} className="rounded-sm h-9 text-sm font-medium max-w-xs" placeholder="Undermodul-titel" />
+                      <div className="flex-1" />
+                      <Button type="button" variant="outline" size="sm" data-testid={`add-sublesson-${si}-${bi}`} onClick={() => setSub(si, bi, { lessons: [...(sub.lessons || []), newLesson()] })} className="rounded-sm">
+                        <Plus className="w-3.5 h-3.5 mr-1" /> Lektion
+                      </Button>
+                      <button type="button" data-testid={`delete-subsection-${si}-${bi}`} onClick={() => setSection(si, { subsections: s.subsections.filter((_, j) => j !== bi) })} className="p-1.5 text-muted-foreground hover:text-destructive transition-colors">
                         <Trash className="w-4 h-4" />
                       </button>
                     </div>
-                    <div>
-                      <Label className="text-xs text-muted-foreground">YouTube URL</Label>
-                      <Input data-testid={`lesson-youtube-${si}-${li}`} placeholder="https://www.youtube.com/watch?v=…" value={l.youtube_url} onChange={(e) => setLesson(si, li, { youtube_url: e.target.value })} className="mt-1 rounded-sm h-9 text-sm" />
-                    </div>
-                    <div>
-                      <Label className="text-xs text-muted-foreground">Tekst / noter</Label>
-                      <Textarea rows={3} value={l.text} onChange={(e) => setLesson(si, li, { text: e.target.value })} className="mt-1 rounded-sm text-sm" />
-                    </div>
-                    <div>
-                      <Label className="text-xs text-muted-foreground">Filer (delt med kursisten)</Label>
-                      <div className="mt-1 space-y-2">
-                        {(l.files || []).map((f, fi) => (
-                          <div key={fi} className="flex items-center gap-2 text-sm border border-border px-3 py-2">
-                            <span className="flex-1 truncate">{f.name || f.url}</span>
-                            <button type="button" onClick={() => setLesson(si, li, { files: l.files.filter((_, j) => j !== fi) })} className="text-muted-foreground hover:text-destructive transition-colors">
-                              <Trash className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        ))}
-                        <Button type="button" variant="outline" size="sm" data-testid={`lesson-file-upload-${si}-${li}`} onClick={() => fileRefs.current[`${si}-${li}`]?.click()} className="rounded-sm">
-                          <Upload className="w-3.5 h-3.5 mr-1" /> Upload fil
-                        </Button>
-                        <input
-                          ref={(el) => (fileRefs.current[`${si}-${li}`] = el)}
-                          type="file"
-                          className="hidden"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            upload(file, (url) => setLesson(si, li, { files: [...(l.files || []), { name: file.name, url }] }));
-                            e.target.value = "";
-                          }}
-                        />
-                      </div>
-                    </div>
+                    {(sub.lessons || []).map((l, li) => (
+                      <LessonFields
+                        key={l.id}
+                        lesson={l}
+                        testid={`sublesson-${si}-${bi}-${li}`}
+                        onChange={(patch) => setSub(si, bi, { lessons: sub.lessons.map((x, j) => (j === li ? { ...x, ...patch } : x)) })}
+                        onDelete={() => setSub(si, bi, { lessons: sub.lessons.filter((_, j) => j !== li) })}
+                        onUploadFile={(file) => uploadFile(file, l, (fp) => setSub(si, bi, { lessons: sub.lessons.map((x, j) => (j === li ? { ...x, ...fp } : x)) }))}
+                      />
+                    ))}
                   </div>
                 ))}
+                {(s.quiz || []).map((q, qi) => (
+                  <div key={q.id} className="border border-border bg-accent/20 p-4 space-y-3" data-testid={`quiz-q-${si}-${qi}`}>
+                    <div className="flex items-center gap-3">
+                      <Input data-testid={`quiz-question-${si}-${qi}`} value={q.question} onChange={(e) => setQuizQ(si, qi, { question: e.target.value })} className="rounded-sm h-9 text-sm flex-1" placeholder="Quiz-spørgsmål" />
+                      <button type="button" data-testid={`quiz-delete-${si}-${qi}`} onClick={() => setSection(si, { quiz: s.quiz.filter((_, j) => j !== qi) })} className="p-1.5 text-muted-foreground hover:text-destructive transition-colors">
+                        <Trash className="w-4 h-4" />
+                      </button>
+                    </div>
+                    {(q.options || []).map((opt, oi) => (
+                      <div key={oi} className="flex items-center gap-2">
+                        <input type="radio" name={`correct-${s.id}-${q.id}`} checked={q.correct === oi} onChange={() => setQuizQ(si, qi, { correct: oi })} data-testid={`quiz-correct-${si}-${qi}-${oi}`} title="Markér som korrekt svar" />
+                        <Input value={opt} onChange={(e) => setQuizQ(si, qi, { options: q.options.map((o, j) => (j === oi ? e.target.value : o)) })} className="rounded-sm h-9 text-sm flex-1" placeholder={`Svarmulighed ${oi + 1}`} />
+                        {(q.options || []).length > 2 && (
+                          <button type="button" onClick={() => setQuizQ(si, qi, { options: q.options.filter((_, j) => j !== oi), correct: q.correct >= oi && q.correct > 0 ? q.correct - 1 : q.correct })} className="text-muted-foreground hover:text-destructive transition-colors">
+                            <Trash className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                    <Button type="button" variant="outline" size="sm" data-testid={`quiz-add-option-${si}-${qi}`} onClick={() => setQuizQ(si, qi, { options: [...(q.options || []), ""] })} className="rounded-sm">
+                      <Plus className="w-3.5 h-3.5 mr-1" /> Svarmulighed
+                    </Button>
+                    <p className="text-xs text-muted-foreground">Markér det korrekte svar med radioknappen til venstre.</p>
+                  </div>
+                ))}
+                {(s.lessons || []).length === 0 && (s.subsections || []).length === 0 && (s.quiz || []).length === 0 && (
+                  <p className="text-xs text-muted-foreground">Tomt modul — tilføj lektioner, undermoduler eller quiz-spørgsmål.</p>
+                )}
               </div>
             </div>
           ))}

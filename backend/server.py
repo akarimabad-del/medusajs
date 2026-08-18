@@ -1969,6 +1969,12 @@ def course_public(c, full=False):
                 l["locked"] = True
                 l.pop("youtube_url", None)
                 l.pop("files", None)
+            for sub in s.get("subsections", []):
+                for l in sub.get("lessons", []):
+                    l["locked"] = True
+                    l.pop("youtube_url", None)
+                    l.pop("files", None)
+            s.pop("quiz", None)
     return c
 
 
@@ -2001,6 +2007,94 @@ class CommentIn(BaseModel):
     email: str
     text: str
     lesson_id: Optional[str] = None
+    section_id: Optional[str] = None
+
+
+async def has_course_access(c, request, adgang=None):
+    if c.get("price", 0) <= 0:
+        return True
+    if adgang and await db.enrollments.find_one({"course_id": c["id"], "token": adgang}):
+        return True
+    account = await try_get_customer(request)
+    if account:
+        return bool(await db.enrollments.find_one({"course_id": c["id"], "$or": [{"account_id": account["id"]}, {"email": account["email"]}]}))
+    return False
+
+
+class QAIn(BaseModel):
+    name: str
+    email: str
+    question: str
+    section_id: Optional[str] = None
+
+
+class QAAnswerIn(BaseModel):
+    answer: str
+
+
+@api.get("/courses/{cid}/qa")
+async def list_course_qa(cid: str, request: Request, adgang: Optional[str] = None):
+    c = await db.courses.find_one({"id": cid, "published": True})
+    if not c or not await courses_enabled():
+        raise HTTPException(404, "Kursus ikke fundet")
+    if not await has_course_access(c, request, adgang):
+        raise HTTPException(403, "Kræver adgang til kurset")
+    return await db.course_qa.find({"course_id": cid}, {"_id": 0, "email": 0}).sort("created_at", -1).to_list(500)
+
+
+@api.post("/courses/{cid}/qa")
+async def ask_course_question(cid: str, payload: QAIn, request: Request, adgang: Optional[str] = None):
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", payload.email):
+        raise HTTPException(400, "Ugyldig e-mailadresse")
+    c = await db.courses.find_one({"id": cid, "published": True})
+    if not c or not await courses_enabled():
+        raise HTTPException(404, "Kursus ikke fundet")
+    if not await has_course_access(c, request, adgang):
+        raise HTTPException(403, "Log ind og køb kurset for at stille spørgsmål")
+    doc = {
+        "id": new_id(),
+        "course_id": cid,
+        "course_title": c["title"],
+        **payload.model_dump(),
+        "answer": "",
+        "answered_at": None,
+        "read": False,
+        "created_at": now_iso(),
+    }
+    await db.course_qa.insert_one(doc)
+    try:
+        import html as _html
+
+        await send_admin_notification(
+            f"Nyt kursus-spørgsmål: {c['title']}",
+            "<div style='font-family:Arial,sans-serif;max-width:560px;'>"
+            f"<h2>Nyt spørgsmål til {_html.escape(c['title'])}</h2>"
+            f"<p><strong>{_html.escape(payload.name)}</strong> ({_html.escape(payload.email)})</p>"
+            f"<p>{_html.escape(payload.question).replace(chr(10), '<br/>')}</p>"
+            "<p>Log ind på adminpanelet under Kurser for at svare.</p></div>",
+        )
+    except Exception:
+        logger.exception("Admin-notifikation (kursus Q&A) fejlede")
+    return {"ok": True}
+
+
+@api.get("/admin/course-qa")
+async def admin_list_course_qa(admin=Depends(get_admin)):
+    return await db.course_qa.find({}, {"_id": 0}).sort("created_at", -1).to_list(1000)
+
+
+@api.post("/admin/course-qa/{qid}/answer")
+async def admin_answer_course_qa(qid: str, payload: QAAnswerIn, admin=Depends(get_admin)):
+    await db.course_qa.update_one(
+        {"id": qid}, {"$set": {"answer": payload.answer, "answered_at": now_iso(), "read": True}}
+    )
+    return {"ok": True}
+
+
+@api.delete("/admin/course-qa/{qid}")
+async def admin_delete_course_qa(qid: str, admin=Depends(get_admin)):
+    await db.course_qa.delete_one({"id": qid})
+    return {"ok": True}
 
 
 @api.post("/courses/{cid}/comments")

@@ -155,6 +155,15 @@
 - **Konto-låst adgang**: Enrollments får account_id (både gratis-tilmelding, checkout-course og ensure_enrollments — sidstnævnte slår konto op på ordre-email). GET /courses/{slug} accepterer nu customer-JWT via Authorization-header (try_get_customer) og matcher enrollment på account_id ELLER email (bagudkompatibelt med gamle token-links ?adgang= bevaret)
 - **Mine kurser i Min konto**: GET /api/shop/my/courses + ny sektion på /min-konto med tilmeldte kurser (link til kurset, "Adgang"-badge). Konto-side opdateret
 - **Tests opdateret**: test_iter6_blocks_courses.py — checkout-course-kald bruger nu registreret kunde + Authorization-header; access_url-assertion uden ?adgang=
+
+### Opdatering 18-08-2026 (nat, del 2): Kursus-hierarki + quiz + Q&A pr. modul
+- **Hierarki**: Modul (sections) → Undermodul (subsections) → Lektion. Bagudkompatibel: eksisterende direkte lektioner under modul virker fortsat. Admin-editoren (CourseEditor.jsx omskrevet) har knapperne "Lektion", "Undermodul" og "Spørgsmål" pr. modul; LessonFields-komponent genbruges på begge niveauer
+- **Quiz pr. modul**: Admin tilføjer spørgsmål med 2+ svarmuligheder og markerer korrekt svar (radio). Kursister åbner quizzen fra indholdslisten, svarer og ser resultat (grøn/rød markering + score + prøv-igen). Backend stripper quiz-svar og undermodul-lektioners youtube_url/files for ikke-tilmeldte (course_public udvidet)
+- **Q&A pr. modul**: Kursister med adgang stiller spørgsmål (valgfrit knyttet til modul) — offentlige på kursets side med "Svar fra os". Admin svarer under Kurser → "Spørgsmål fra kursister (Q&A)". Endpoints: GET/POST /courses/{cid}/qa (403 uden adgang), GET /admin/course-qa, POST /admin/course-qa/{id}/answer, DELETE. Admin får notifikationsmail ved nye spørgsmål. Kommentarer udviddet med section_id
+- Kursusliste-kolonne "Sektioner" tæller moduler
+- Bugfix undervejs: useEffect efter early return (hooks-regel) flyttet; manglende Textarea-import i Courses.jsx tilføjet
+- Test: 85/85 pytest inkl. ny test_iter8_course_hierarchy.py (låsning af undermodul-lektioner, quiz-stripping, Q&A-flow, 403 uden adgang) + browser E2E (hierarki-visning, quiz 2/2, Q&A stil/svar, admin-editor)
+
 - Verificeret: 81/81 pytest + API E2E (401 uden login, låst/åben/låst for hhv. anonym/tilmeldt/anden konto) + browser E2E (login-krav → Min konto → kursus synligt → kursusside ulåst med video)
 
 
