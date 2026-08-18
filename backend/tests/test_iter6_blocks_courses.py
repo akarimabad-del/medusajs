@@ -270,15 +270,15 @@ class TestCoursesModule:
             r = admin.delete(f"{BASE_URL}/api/admin/course-comments/{comment_id}")
             assert r.status_code == 200
 
-            # Free checkout returns token + access_url
-            r = api_client.post(f"{BASE_URL}/api/checkout-course", json={
-                "course_id": cid,
-                "customer": {"name": "Free", "email": "free@test.dk", "address": "-", "postal_code": "0000", "city": "-"},
-            })
+            # Free checkout requires customer account → register and enroll
+            reg = api_client.post(f"{BASE_URL}/api/shop/auth/register", json={"name": "Free", "email": "free@test.dk", "password": "testkode123"})
+            assert reg.status_code == 200
+            cust_headers = {"Authorization": f"Bearer {reg.json()['token']}"}
+            r = api_client.post(f"{BASE_URL}/api/checkout-course", json={"course_id": cid}, headers=cust_headers)
             assert r.status_code == 200
             body = r.json()
             assert body.get("free") is True
-            assert body.get("access_url", "").startswith(f"/kursus/{course['slug']}?adgang=")
+            assert body.get("access_url", "").startswith(f"/kursus/{course['slug']}")
         finally:
             # Cleanup course
             admin.delete(f"{BASE_URL}/api/admin/courses/{cid}")
@@ -312,11 +312,11 @@ class TestCoursesModule:
             assert lesson.get("locked") is True
             assert "youtube_url" not in lesson
 
-            # Attempt checkout → QP not configured → 503 or 400 with Danish error
-            r = api_client.post(f"{BASE_URL}/api/checkout-course", json={
-                "course_id": cid,
-                "customer": {"name": "N", "email": "x@test.dk", "address": "-", "postal_code": "0000", "city": "-"},
-            })
+            # Attempt checkout (logged-in customer required) → QP not configured → 400/503 with Danish error
+            reg = api_client.post(f"{BASE_URL}/api/shop/auth/register", json={"name": "N", "email": "x@test.dk", "password": "testkode123"})
+            assert reg.status_code == 200
+            cust_headers = {"Authorization": f"Bearer {reg.json()['token']}"}
+            r = api_client.post(f"{BASE_URL}/api/checkout-course", json={"course_id": cid}, headers=cust_headers)
             assert r.status_code in (400, 503), f"unexpected: {r.status_code} {r.text}"
             body = r.json()
             msg = str(body.get("detail") or body.get("message") or body).lower()

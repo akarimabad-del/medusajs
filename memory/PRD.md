@@ -150,6 +150,14 @@
 
 
 
+### Opdatering 18-08-2026 (sen nat): Kurser låst til kundekonto
+- **Kursuskøb kræver kundekonto**: POST /api/checkout-course kræver nu customer-JWT (get_customer). CourseDetail viser "Log ind for at købe"-knap (→ /min-konto) for ikke-loggede, og "Køb adgang" for loggede — navn/e-mail-formularen er fjernet (kundens kontodata bruges)
+- **Konto-låst adgang**: Enrollments får account_id (både gratis-tilmelding, checkout-course og ensure_enrollments — sidstnævnte slår konto op på ordre-email). GET /courses/{slug} accepterer nu customer-JWT via Authorization-header (try_get_customer) og matcher enrollment på account_id ELLER email (bagudkompatibelt med gamle token-links ?adgang= bevaret)
+- **Mine kurser i Min konto**: GET /api/shop/my/courses + ny sektion på /min-konto med tilmeldte kurser (link til kurset, "Adgang"-badge). Konto-side opdateret
+- **Tests opdateret**: test_iter6_blocks_courses.py — checkout-course-kald bruger nu registreret kunde + Authorization-header; access_url-assertion uden ?adgang=
+- Verificeret: 81/81 pytest + API E2E (401 uden login, låst/åben/låst for hhv. anonym/tilmeldt/anden konto) + browser E2E (login-krav → Min konto → kursus synligt → kursusside ulåst med video)
+
+
 
 - **P0:** Bruger skal tilføje QUICKPAY_API_KEY + QUICKPAY_PRIVATE_KEY i /app/backend/.env (QuickPay Manager → Settings → Integration) + genstart backend — ellers virker betaling ikke
 - **P1:** E-mail-notifikation ved ny ordre/kontaktbesked (fx Resend)

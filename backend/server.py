@@ -252,6 +252,13 @@ async def get_customer(request: Request):
     return account
 
 
+async def try_get_customer(request: Request):
+    try:
+        return await get_customer(request)
+    except HTTPException:
+        return None
+
+
 @api.post("/shop/auth/register")
 async def customer_register(payload: CustomerRegisterIn):
     email = payload.email.lower().strip()
@@ -294,6 +301,19 @@ async def customer_me(account=Depends(get_customer)):
 
 
 CUSTOMER_CANCELLABLE = ["pending", "paid", "processing"]
+
+
+@api.get("/shop/my/courses")
+async def customer_my_courses(account=Depends(get_customer)):
+    enrollments = await db.enrollments.find(
+        {"$or": [{"account_id": account["id"]}, {"email": account["email"]}]}, {"_id": 0}
+    ).to_list(100)
+    out = []
+    for e in enrollments:
+        c = await db.courses.find_one({"id": e["course_id"]}, {"_id": 0, "sections": 0})
+        if c and c.get("published"):
+            out.append({"title": c["title"], "slug": c["slug"], "image": c.get("image", ""), "enrolled_at": e.get("created_at")})
+    return out
 
 
 @api.get("/shop/my/orders")
@@ -1960,7 +1980,7 @@ async def list_courses():
 
 
 @api.get("/courses/{slug}")
-async def get_course(slug: str, adgang: Optional[str] = None):
+async def get_course(slug: str, request: Request, adgang: Optional[str] = None):
     c = await db.courses.find_one({"slug": slug, "published": True})
     if not c or not await courses_enabled():
         raise HTTPException(404, "Kursus ikke fundet")
@@ -1968,6 +1988,11 @@ async def get_course(slug: str, adgang: Optional[str] = None):
     if not full and adgang:
         enr = await db.enrollments.find_one({"course_id": c["id"], "token": adgang})
         full = bool(enr)
+    if not full:
+        account = await try_get_customer(request)
+        if account:
+            enr = await db.enrollments.find_one({"course_id": c["id"], "$or": [{"account_id": account["id"]}, {"email": account["email"]}]})
+            full = bool(enr)
     return course_public(c, full=full)
 
 
@@ -1992,28 +2017,28 @@ async def add_course_comment(cid: str, payload: CommentIn):
 
 class CourseCheckoutIn(BaseModel):
     course_id: str
-    customer: Customer
+    customer: Optional[Customer] = None
 
 
 @api.post("/checkout-course")
-async def checkout_course(payload: CourseCheckoutIn):
+async def checkout_course(payload: CourseCheckoutIn, account=Depends(get_customer)):
     c = await db.courses.find_one({"id": payload.course_id, "published": True})
     if not c:
         raise HTTPException(404, "Kursus ikke fundet")
     if c.get("price", 0) <= 0:
-        existing_enr = await db.enrollments.find_one({"course_id": c["id"], "email": payload.customer.email.lower()})
+        existing_enr = await db.enrollments.find_one({"course_id": c["id"], "$or": [{"account_id": account["id"]}, {"email": account["email"]}]})
         if existing_enr:
-            return {"free": True, "access_url": f"/kursus/{c['slug']}?adgang={existing_enr['token']}"}
-        token = new_id()
+            return {"free": True, "access_url": f"/kursus/{c['slug']}"}
         await db.enrollments.insert_one(
-            {"id": new_id(), "course_id": c["id"], "email": payload.customer.email.lower(), "token": token, "created_at": now_iso()}
+            {"id": new_id(), "course_id": c["id"], "account_id": account["id"], "email": account["email"], "token": new_id(), "created_at": now_iso()}
         )
-        return {"free": True, "access_url": f"/kursus/{c['slug']}?adgang={token}"}
+        return {"free": True, "access_url": f"/kursus/{c['slug']}"}
+    customer = {"name": account["name"], "email": account["email"], "phone": "", "address": "-", "postal_code": "0000", "city": "-"}
     order_number = await next_order_number()
     order = {
         "id": new_id(),
         "order_number": order_number,
-        "customer": payload.customer.model_dump(),
+        "customer": customer,
         "items": [{"product_id": "", "course_id": c["id"], "name": f"Kursus: {c['title']}", "price": c["price"], "quantity": 1}],
         "subtotal": c["price"],
         "discount_code": "",
@@ -2049,6 +2074,7 @@ async def checkout_course(payload: CourseCheckoutIn):
 
 
 async def ensure_enrollments(order):
+    account = await db.customer_accounts.find_one({"email": order["customer"]["email"].lower()})
     for item in order.get("items", []):
         cid = item.get("course_id")
         if not cid:
@@ -2061,6 +2087,7 @@ async def ensure_enrollments(order):
                 "id": new_id(),
                 "course_id": cid,
                 "order_id": order["id"],
+                "account_id": account["id"] if account else None,
                 "email": order["customer"]["email"].lower(),
                 "token": new_id(),
                 "created_at": now_iso(),

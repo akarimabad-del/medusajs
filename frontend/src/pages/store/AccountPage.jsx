@@ -27,10 +27,12 @@ export default function AccountPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [orders, setOrders] = useState(null);
+  const [courses, setCourses] = useState(null);
 
   useEffect(() => {
     if (!customer) return;
     api.get("/shop/my/orders", { headers: authHeaders() }).then((r) => setOrders(r.data)).catch(() => setOrders([]));
+    api.get("/shop/my/courses", { headers: authHeaders() }).then((r) => setCourses(r.data)).catch(() => setCourses([]));
   }, [customer]);
 
   const submit = async (e) => {
@@ -114,6 +116,28 @@ export default function AccountPage() {
                 <Badge variant={o.status === "cancelled" ? "destructive" : o.status === "shipped" || o.status === "completed" ? "default" : "secondary"}>{STATUS_DA[o.status] || o.status}</Badge>
                 <span className="font-medium text-sm whitespace-nowrap">{dkk(o.total)}</span>
               </div>
+            </Link>
+          ))}
+        </div>
+      )}
+      <h2 className="text-xs tracking-[0.2em] uppercase font-semibold mt-12 mb-4">Mine kurser</h2>
+      {courses === null ? (
+        <p className="text-sm text-muted-foreground">Indlæser…</p>
+      ) : courses.length === 0 ? (
+        <div className="border border-border p-10 text-center" data-testid="account-no-courses">
+          <p className="font-medium mb-1">Ingen kurser endnu</p>
+          <p className="text-sm text-muted-foreground mb-6">Når du køber et kursus, vises det her — låst til din konto.</p>
+          <Link to="/kurser" className="inline-block bg-primary text-primary-foreground px-6 py-2.5 text-sm">Se kurser</Link>
+        </div>
+      ) : (
+        <div className="border border-border divide-y divide-border" data-testid="account-courses">
+          {courses.map((c) => (
+            <Link key={c.slug} to={`/kursus/${c.slug}`} data-testid={`account-course-${c.slug}`} className="flex items-center justify-between gap-4 px-5 py-4 hover:bg-accent/40 transition-colors">
+              <div>
+                <p className="font-medium text-sm">{c.title}</p>
+                <p className="text-xs text-muted-foreground">Tilmeldt {c.enrolled_at ? new Date(c.enrolled_at).toLocaleDateString("da-DK") : ""} · adgang via din konto</p>
+              </div>
+              <Badge variant="default">Adgang</Badge>
             </Link>
           ))}
         </div>

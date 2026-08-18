@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Lock, PlayCircle, FileArrowDown, ArrowLeft, PaperPlaneTilt } from "@phosphor-icons/react";
 import { api, dkk, mediaUrl, formatApiError } from "@/lib/api";
+import { useCustomerAuth } from "@/store/CustomerAuthContext";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -19,23 +20,25 @@ export default function CourseDetail() {
   const [course, setCourse] = useState(null);
   const [notFound, setNotFound] = useState(false);
   const [active, setActive] = useState(null);
-  const [buyForm, setBuyForm] = useState({ name: "", email: "" });
   const [busy, setBusy] = useState(false);
   const [comment, setComment] = useState({ name: "", email: "", text: "" });
   const [commentBusy, setCommentBusy] = useState(false);
+  const { customer, authHeaders } = useCustomerAuth();
+  const navigate = useNavigate();
 
   const token = searchParams.get("adgang") || localStorage.getItem(`course_access_${slug}`) || "";
 
   useEffect(() => {
     if (searchParams.get("adgang")) localStorage.setItem(`course_access_${slug}`, searchParams.get("adgang"));
-    api.get(`/courses/${slug}`, { params: token ? { adgang: token } : {} })
+    const headers = localStorage.getItem("customer_token") ? { Authorization: `Bearer ${localStorage.getItem("customer_token")}` } : {};
+    api.get(`/courses/${slug}`, { params: token ? { adgang: token } : {}, headers })
       .then((r) => {
         setCourse(r.data);
         const first = r.data.sections?.[0]?.lessons?.[0];
         if (first && !first.locked) setActive(first);
       })
       .catch(() => setNotFound(true));
-  }, [slug]);
+  }, [slug, customer]);
 
   if (notFound) {
     return (
@@ -57,11 +60,15 @@ export default function CourseDetail() {
 
   const locked = course.price > 0 && !course.sections?.some((s) => s.lessons?.some((l) => !l.locked));
 
-  const buy = async (e) => {
-    e.preventDefault();
+  const buy = async () => {
+    if (!customer) {
+      toast.info("Log ind eller opret en konto for at købe kurset");
+      navigate("/min-konto");
+      return;
+    }
     setBusy(true);
     try {
-      const r = await api.post("/checkout-course", { course_id: course.id, customer: { ...buyForm, address: "-", postal_code: "0000", city: "-" } });
+      const r = await api.post("/checkout-course", { course_id: course.id }, { headers: authHeaders() });
       if (r.data.free) {
         toast.success("Du har nu adgang til kurset!");
         window.location.assign(r.data.access_url);
@@ -157,21 +164,24 @@ export default function CourseDetail() {
             {course.image && <img src={mediaUrl(course.image)} alt={course.title} className="w-full aspect-[16/9] object-cover" />}
             <div className="p-6">
               {locked ? (
-                <form onSubmit={buy} className="space-y-4" data-testid="buy-course-form">
+                <div className="space-y-4" data-testid="buy-course-form">
                   <p className="font-serif text-3xl">{dkk(course.price)}</p>
-                  <div>
-                    <Label htmlFor="bn">Navn</Label>
-                    <Input id="bn" data-testid="buy-name" required value={buyForm.name} onChange={(e) => setBuyForm((f) => ({ ...f, name: e.target.value }))} className="mt-1.5 rounded-sm" />
-                  </div>
-                  <div>
-                    <Label htmlFor="be">E-mail</Label>
-                    <Input id="be" type="email" data-testid="buy-email" required value={buyForm.email} onChange={(e) => setBuyForm((f) => ({ ...f, email: e.target.value }))} className="mt-1.5 rounded-sm" />
-                  </div>
-                  <button type="submit" data-testid="buy-course-button" disabled={busy} className="w-full bg-primary text-primary-foreground px-8 py-3.5 text-sm tracking-wide hover:opacity-90 transition-opacity disabled:opacity-50">
-                    {busy ? "Opretter betaling…" : "Køb adgang"}
-                  </button>
-                  <p className="text-xs text-muted-foreground text-center">Sikker betaling via QuickPay · Adgang med det samme</p>
-                </form>
+                  {customer ? (
+                    <>
+                      <button onClick={buy} data-testid="buy-course-button" disabled={busy} className="w-full bg-primary text-primary-foreground px-8 py-3.5 text-sm tracking-wide hover:opacity-90 transition-opacity disabled:opacity-50">
+                        {busy ? "Opretter betaling…" : "Køb adgang"}
+                      </button>
+                      <p className="text-xs text-muted-foreground text-center">Sikker betaling via QuickPay · Kurset låses til din konto ({customer.email})</p>
+                    </>
+                  ) : (
+                    <>
+                      <Link to="/min-konto" data-testid="buy-login-required" className="block text-center w-full bg-primary text-primary-foreground px-8 py-3.5 text-sm tracking-wide hover:opacity-90 transition-opacity">
+                        Log ind for at købe
+                      </Link>
+                      <p className="text-xs text-muted-foreground text-center">Kurser kræver en kundekonto — kurset låses til din konto</p>
+                    </>
+                  )}
+                </div>
               ) : (
                 <p className="text-sm text-green-700 font-medium mb-4" data-testid="course-access-note">
                   {course.price > 0 ? "Du har adgang til dette kursus" : "Gratis kursus — alle lektioner er åbne"}
