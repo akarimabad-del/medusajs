@@ -171,7 +171,7 @@ export default function StoreLayout() {
             )}
           </nav>
           <div className="flex items-center gap-1">
-            <Link to="/min-konto" data-testid="nav-account" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
+            <Link to="/min-konto" data-testid="nav-account" className="text-sm text-muted-foreground hover:text-foreground transition-colors p-2 -m-1">
               Konto
             </Link>
             <Link to="/kurv" data-testid="nav-cart" className="relative p-2 hover:bg-accent rounded-sm transition-colors">

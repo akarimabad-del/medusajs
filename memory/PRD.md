@@ -190,6 +190,14 @@
 - Deployment-tjek (statisk analyse): PASS — ingen hardcoded secrets, korrekte porte, idempotent seed
 
 
+### Opdatering 18-08-2026 (aften): Mobile-first gennemgang af storefront
+- **Audit ved 390px viewport**: ingen horisontal overflow nogen steder (docWidth=390, 0 overlappende elementer); header m/ hamburgermenu, kurv, checkout-formular og produktside staker allerede korrekt på mobil. Hero-"afklipning" var tekst indbagt i hero-billedet (indhold, ikke CSS)
+- **Fix 1 — ProductCard**: "læg i kurv"-knappen var hover-only (opacity-0 group-hover) og dermed usynlig/ubrugelig på touch. Nu altid synlig på mobil, hover-reveal bevaret på desktop (md:), større tap-flade (p-3)
+- **Fix 2 — ProductPage**: ny fast købs-bjælke i bunden på mobil (md:hidden, fixed bottom, data-testid="mobile-buy-bar") med pris + "Læg i kurv" — brugeren skal ikke scrolle forbi billedet for at købe. Siden har pb-28 på mobil så indhold ikke dækkes
+- **Fix 3 — Header**: "Konto"-link fik større tap-flade (p-2 -m-1)
+- Verificeret E2E i mobil-viewport: +-knapper synlige på /shop, buy-bar synlig med pris, klik lægger vare i kurv (cart-count=1 + toast)
+
+
 - **P0:** Bruger skal tilføje QUICKPAY_API_KEY + QUICKPAY_PRIVATE_KEY i /app/backend/.env (QuickPay Manager → Settings → Integration) + genstart backend — ellers virker betaling ikke
 - **P1:** E-mail-notifikation ved ny ordre/kontaktbesked (fx Resend)
 - **P1:** Import af produkter fra eksisterende WooCommerce (CSV-eksport/import)

@@ -65,7 +65,7 @@ export default function ProductPage() {
   const soldOut = product.stock <= 0;
 
   return (
-    <div className="max-w-7xl mx-auto px-6 lg:px-12 py-12 md:py-16" data-testid="product-page">
+    <div className="max-w-7xl mx-auto px-6 lg:px-12 pt-12 pb-28 md:py-16" data-testid="product-page">
       <Link to="/shop" data-testid="back-to-shop" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors mb-8">
         <ArrowLeft weight="light" className="w-4 h-4" /> Tilbage til shoppen
       </Link>
@@ -151,6 +151,22 @@ export default function ProductPage() {
             {related.map((p, i) => <ProductCard key={p.id} product={p} index={i} />)}
           </div>
         </section>
+      )}
+
+      {!soldOut && (
+        <div className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-card/95 backdrop-blur border-t border-border px-4 py-3 flex items-center gap-4" data-testid="mobile-buy-bar">
+          <span className="font-semibold text-lg whitespace-nowrap" data-testid="mobile-buy-price">{dkk(price)}</span>
+          <button
+            data-testid="mobile-buy-button"
+            onClick={() => {
+              add(product, qty);
+              toast.success(`${product.name} lagt i kurven`);
+            }}
+            className="flex-1 bg-primary text-primary-foreground px-6 py-3.5 text-sm tracking-wide flex items-center justify-center gap-2"
+          >
+            <ShoppingBag weight="light" className="w-5 h-5" /> Læg i kurv
+          </button>
+        </div>
       )}
     </div>
   );

@@ -38,7 +38,7 @@ export default function ProductCard({ product, index = 0 }) {
               add(product);
               toast.success(`${product.name} lagt i kurven`);
             }}
-            className="absolute bottom-3 right-3 bg-white/90 backdrop-blur p-2.5 rounded-full opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300 hover:bg-primary hover:text-primary-foreground"
+            className="absolute bottom-3 right-3 bg-white/90 backdrop-blur p-3 rounded-full opacity-100 translate-y-0 md:opacity-0 md:translate-y-2 md:group-hover:opacity-100 md:group-hover:translate-y-0 transition-all duration-300 hover:bg-primary hover:text-primary-foreground"
             aria-label="Læg i kurv"
           >
             <Plus weight="light" className="w-5 h-5" />
