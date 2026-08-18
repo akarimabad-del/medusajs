@@ -161,6 +161,14 @@
 - **Quiz pr. modul**: Admin tilføjer spørgsmål med 2+ svarmuligheder og markerer korrekt svar (radio). Kursister åbner quizzen fra indholdslisten, svarer og ser resultat (grøn/rød markering + score + prøv-igen). Backend stripper quiz-svar og undermodul-lektioners youtube_url/files for ikke-tilmeldte (course_public udvidet)
 - **Q&A pr. modul**: Kursister med adgang stiller spørgsmål (valgfrit knyttet til modul) — offentlige på kursets side med "Svar fra os". Admin svarer under Kurser → "Spørgsmål fra kursister (Q&A)". Endpoints: GET/POST /courses/{cid}/qa (403 uden adgang), GET /admin/course-qa, POST /admin/course-qa/{id}/answer, DELETE. Admin får notifikationsmail ved nye spørgsmål. Kommentarer udviddet med section_id
 - Kursusliste-kolonne "Sektioner" tæller moduler
+
+### Opdatering 18-08-2026 (nat, del 3): Glemt adgangskode + refusion + GDPR
+- **Glemt adgangskode (kunder)**: "Glemt adgangskode?"-link på /min-konto → e-mail → POST /shop/auth/forgot (altid samme svar, anti-enumeration) → 30-min engangslink via SMTP til /nulstil-adgangskode?token= → POST /shop/auth/reset (min. 8 tegn, token kan kun bruges én gang, login-lås nulstilles). Ny side ResetPasswordPage.jsx
+- **Refusion fra admin**: POST /admin/orders/{id}/refund (fuld eller delvis, default fuld) — kalder QuickPay refund, sætter status refunded + refunded_amount, sender statusmail. Kun paid/shipped/completed med quickpay_id. Knap i ordre-dialogen under "Betaling"
+- **GDPR**: GET /admin/customers/{email}/export (JSON med konto, profil, ordrer, beskeder, nyhedsbrev, kurser) + POST /admin/customers/{email}/gdpr-delete (sletter konto/beskeder/nyhedsbrev/tilmeldinger/kommentarer/Q&A; ordrer ANONYMISERES pga. bogføringsloven). Knapper i kunde-dialogen under "GDPR — kundens data"
+- **Notifikation ved kunde-ordreændring**: fandtes allerede (annullering → mail til notify_email) — verificeret intakt
+- Test: 85/85 pytest + E2E (forgot→reset→login, anti-enumeration, token-genbrug 400, refund-validering, GDPR eksport/slet round-trip) + browser (glemt-flow, reset-side, GDPR-knapper). Kursus-tests gjort idempotente (login-fallback ved eksisterende testkonto)
+
 - Bugfix undervejs: useEffect efter early return (hooks-regel) flyttet; manglende Textarea-import i Courses.jsx tilføjet
 - Test: 85/85 pytest inkl. ny test_iter8_course_hierarchy.py (låsning af undermodul-lektioner, quiz-stripping, Q&A-flow, 403 uden adgang) + browser E2E (hierarki-visning, quiz 2/2, Q&A stil/svar, admin-editor)
 

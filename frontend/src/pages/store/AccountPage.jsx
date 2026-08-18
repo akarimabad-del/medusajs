@@ -26,6 +26,7 @@ export default function AccountPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [forgotSent, setForgotSent] = useState(false);
   const [orders, setOrders] = useState(null);
   const [courses, setCourses] = useState(null);
 
@@ -40,6 +41,12 @@ export default function AccountPage() {
     setBusy(true);
     setError("");
     try {
+      if (mode === "forgot") {
+        await api.post("/shop/auth/forgot", { email });
+        setForgotSent(true);
+        setBusy(false);
+        return;
+      }
       if (mode === "login") await login(email, password);
       else await register(name, email, password);
     } catch (err) {
@@ -58,6 +65,18 @@ export default function AccountPage() {
           <button data-testid="account-tab-login" onClick={() => { setMode("login"); setError(""); }} className={`flex-1 py-2.5 text-sm border transition-colors ${mode === "login" ? "bg-primary text-primary-foreground border-primary" : "border-border hover:bg-accent"}`}>Log ind</button>
           <button data-testid="account-tab-register" onClick={() => { setMode("register"); setError(""); }} className={`flex-1 py-2.5 text-sm border transition-colors ${mode === "register" ? "bg-primary text-primary-foreground border-primary" : "border-border hover:bg-accent"}`}>Opret konto</button>
         </div>
+        {mode === "forgot" &&
+          (forgotSent ? (
+            <div className="border border-border p-5 mb-4 text-sm" data-testid="forgot-sent">
+              <p className="font-medium mb-1">Tjek din indbakke</p>
+              <p className="text-muted-foreground">Hvis der findes en konto med den e-mail, har vi sendt et link til at nulstille adgangskoden. Linket gælder i 30 minutter.</p>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground mb-4">
+              Indtast din e-mail, så sender vi et link til at vælge en ny adgangskode.{" "}
+              <button type="button" data-testid="forgot-back" onClick={() => setMode("login")} className="underline underline-offset-2 hover:text-foreground">Tilbage til login</button>
+            </p>
+          ))}
         <form onSubmit={submit} className="space-y-4" data-testid="account-form">
           {mode === "register" && (
             <div>
@@ -69,14 +88,21 @@ export default function AccountPage() {
             <Label htmlFor="cemail">E-mail</Label>
             <Input id="cemail" type="email" data-testid="customer-email" required value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1.5 rounded-sm" />
           </div>
-          <div>
-            <Label htmlFor="cpw">Adgangskode</Label>
-            <Input id="cpw" type="password" data-testid="customer-password" required minLength={mode === "register" ? 8 : 1} value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1.5 rounded-sm" />
-            {mode === "register" && <p className="text-xs text-muted-foreground mt-1">Mindst 8 tegn</p>}
-          </div>
+          {mode !== "forgot" && (
+            <div>
+              <Label htmlFor="cpw">Adgangskode</Label>
+              <Input id="cpw" type="password" data-testid="customer-password" required minLength={mode === "register" ? 8 : 1} value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1.5 rounded-sm" />
+              {mode === "register" && <p className="text-xs text-muted-foreground mt-1">Mindst 8 tegn</p>}
+              {mode === "login" && (
+                <button type="button" data-testid="forgot-password-link" onClick={() => { setMode("forgot"); setError(""); setForgotSent(false); }} className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-2 transition-colors mt-2">
+                  Glemt adgangskode?
+                </button>
+              )}
+            </div>
+          )}
           {error && <p data-testid="account-error" className="text-sm text-destructive">{error}</p>}
           <Button type="submit" data-testid="account-submit" disabled={busy} className="w-full rounded-sm">
-            {busy ? "…" : mode === "login" ? "Log ind" : "Opret konto"}
+            {busy ? "…" : mode === "login" ? "Log ind" : mode === "register" ? "Opret konto" : "Send nulstillingslink"}
           </Button>
           {mode === "register" && (
             <p className="text-xs text-muted-foreground">Har du handlet som gæst? Opret kontoen med samme e-mail, så vises dine tidligere ordrer automatisk.</p>

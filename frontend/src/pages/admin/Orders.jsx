@@ -14,6 +14,7 @@ export default function Orders() {
   const [orders, setOrders] = useState(null);
   const [selected, setSelected] = useState(null);
   const [labelBusy, setLabelBusy] = useState(false);
+  const [refundBusy, setRefundBusy] = useState(false);
 
   const load = () => api.get("/admin/orders").then((r) => setOrders(r.data)).catch(() => setOrders([]));
 
@@ -74,6 +75,21 @@ export default function Orders() {
       window.open(url, "_blank");
     } catch {
       toast.error("Ingen label at downloade");
+    }
+  };
+
+  const refund = async (o) => {
+    if (!window.confirm(`Refunder ${dkk(o.total)} til kunden via QuickPay?`)) return;
+    setRefundBusy(true);
+    try {
+      await api.post(`/admin/orders/${o.id}/refund`, {});
+      toast.success(`Ordre ${o.order_number} er refunderet`);
+      setSelected((s) => ({ ...s, status: "refunded", refunded_amount: o.total }));
+      load();
+    } catch (e) {
+      toast.error(e?.response?.data?.detail || "Refusion fejlede");
+    } finally {
+      setRefundBusy(false);
     }
   };
 
@@ -191,6 +207,19 @@ export default function Orders() {
                     </button>
                   )}
                 </div>
+                {["paid", "shipped", "completed"].includes(selected.status) && selected.quickpay_id && (
+                  <div className="border-t border-border pt-4">
+                    <p className="text-xs tracking-[0.15em] uppercase text-muted-foreground mb-3">Betaling</p>
+                    <button data-testid="refund-order" onClick={() => refund(selected)} disabled={refundBusy} className="text-sm px-4 py-2 border border-destructive/40 text-destructive rounded-sm hover:bg-destructive/10 transition-colors disabled:opacity-50">
+                      {refundBusy ? "Refunderer…" : `Refunder ${dkk(selected.total)} via QuickPay`}
+                    </button>
+                  </div>
+                )}
+                {selected.status === "refunded" && (
+                  <div className="border-t border-border pt-4">
+                    <p className="text-sm text-muted-foreground" data-testid="refunded-note">Ordren er refunderet{selected.refunded_amount ? ` (${dkk(selected.refunded_amount)})` : ""}.</p>
+                  </div>
+                )}
               </div>
             </>
           )}

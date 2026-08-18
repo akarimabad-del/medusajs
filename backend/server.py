@@ -295,6 +295,63 @@ async def customer_login(payload: LoginIn, request: Request):
     return {"token": create_customer_token(account["id"]), "user": {"id": account["id"], "name": account["name"], "email": email}}
 
 
+class ForgotIn(BaseModel):
+    email: str
+
+
+class ResetIn(BaseModel):
+    token: str
+    password: str
+
+
+@api.post("/shop/auth/forgot")
+async def customer_forgot_password(payload: ForgotIn):
+    email = payload.email.lower().strip()
+    account = await db.customer_accounts.find_one({"email": email})
+    if account:
+        import secrets
+
+        token = secrets.token_urlsafe(32)
+        await db.password_reset_tokens.insert_one(
+            {
+                "token": token,
+                "email": email,
+                "used": False,
+                "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat(),
+                "created_at": now_iso(),
+            }
+        )
+        settings = await get_settings()
+        shop = settings.get("shop_name", "Darius Moon")
+        link = f"{PUBLIC_URL}/nulstil-adgangskode?token={token}"
+        try:
+            await send_email(
+                email,
+                f"Nulstil din adgangskode — {shop}",
+                "<div style='font-family:Arial,sans-serif;max-width:560px;'>"
+                "<h2>Nulstil adgangskode</h2>"
+                f"<p>Vi har modtaget en anmodning om at nulstille adgangskoden til din konto hos {shop}.</p>"
+                f"<p><a href='{link}' style='display:inline-block;background:#1c1917;color:#fff;padding:12px 24px;text-decoration:none;'>Vælg ny adgangskode</a></p>"
+                "<p style='color:#78716c;font-size:13px;'>Linket udløber om 30 minutter. Har du ikke bedt om dette, kan du ignorere mailen.</p></div>",
+            )
+        except Exception:
+            logger.exception("Reset-mail fejlede for %s", email)
+    return {"ok": True}
+
+
+@api.post("/shop/auth/reset")
+async def customer_reset_password(payload: ResetIn):
+    if len(payload.password) < 8:
+        raise HTTPException(400, "Adgangskoden skal være mindst 8 tegn")
+    doc = await db.password_reset_tokens.find_one({"token": payload.token})
+    if not doc or doc.get("used") or doc.get("expires_at", "") < now_iso():
+        raise HTTPException(400, "Linket er ugyldigt eller udløbet — bed om et nyt")
+    await db.customer_accounts.update_one({"email": doc["email"]}, {"$set": {"password_hash": hash_password(payload.password)}})
+    await db.password_reset_tokens.update_one({"token": payload.token}, {"$set": {"used": True}})
+    await db.login_attempts.delete_many({"identifier": {"$regex": f":{doc['email']}$"}})
+    return {"ok": True}
+
+
 @api.get("/shop/auth/me")
 async def customer_me(account=Depends(get_customer)):
     return account
@@ -1018,9 +1075,80 @@ async def admin_update_order_status(oid: str, payload: OrderStatusIn, admin=Depe
     return updated
 
 
+class RefundIn(BaseModel):
+    amount: Optional[float] = None  # DKK — tom = fuld total
+
+
+@api.post("/admin/orders/{oid}/refund")
+async def admin_refund_order(oid: str, payload: RefundIn, admin=Depends(get_admin)):
+    order = await db.orders.find_one({"id": oid})
+    if not order:
+        raise HTTPException(404, "Ordre ikke fundet")
+    if order.get("status") not in ("paid", "shipped", "completed"):
+        raise HTTPException(400, "Kun betalte ordrer kan refunderes")
+    if not order.get("quickpay_id"):
+        raise HTTPException(400, "Ordren har ingen QuickPay-betaling at refundere")
+    amount = payload.amount if payload.amount else order["total"]
+    if amount <= 0 or amount > order["total"]:
+        raise HTTPException(400, "Ugyldigt beløb")
+    qp_api_key, _ = await get_qp_keys()
+    if not qp_api_key:
+        raise HTTPException(400, "QuickPay er ikke konfigureret")
+    try:
+        await qp_request("POST", f"/payments/{order['quickpay_id']}/refund", {"amount": to_ore(amount)})
+    except HTTPException as e:
+        raise HTTPException(502, f"Refusion fejlede hos QuickPay: {e.detail}")
+    full = amount >= order["total"]
+    await db.orders.update_one(
+        {"id": oid},
+        {"$set": {"status": "refunded" if full else order["status"], "refunded_at": now_iso(), "refunded_amount": amount, "refund_full": full}},
+    )
+    updated = await db.orders.find_one({"id": oid}, {"_id": 0})
+    if full:
+        await send_order_status_email(updated)
+    return updated
+
+
 @api.delete("/admin/orders/{oid}")
 async def admin_delete_order(oid: str, admin=Depends(get_admin)):
     await db.orders.delete_one({"id": oid})
+    return {"ok": True}
+
+
+# ---------- GDPR (kundedata) ----------
+
+
+@api.get("/admin/customers/{email}/export")
+async def admin_export_customer(email: str, admin=Depends(get_admin)):
+    email = email.lower().strip()
+    return {
+        "email": email,
+        "konto": await db.customer_accounts.find_one({"email": email}, {"_id": 0, "password_hash": 0}),
+        "kundeprofil": await db.customers.find_one({"email": email}, {"_id": 0}),
+        "ordrer": await db.orders.find({"customer.email": email}, {"_id": 0}).to_list(500),
+        "beskeder": await db.messages.find({"email": email}, {"_id": 0}).to_list(200),
+        "nyhedsbrev": await db.newsletter_subscribers.find_one({"email": email}, {"_id": 0}),
+        "kursus_tilmeldinger": await db.enrollments.find({"email": email}, {"_id": 0}).to_list(200),
+        "kursus_kommentarer": await db.course_comments.find({"email": email}, {"_id": 0}).to_list(200),
+        "kursus_spoergsmaal": await db.course_qa.find({"email": email}, {"_id": 0}).to_list(200),
+        "eksporteret": now_iso(),
+    }
+
+
+@api.post("/admin/customers/{email}/gdpr-delete")
+async def admin_gdpr_delete(email: str, admin=Depends(get_admin)):
+    email = email.lower().strip()
+    await db.customer_accounts.delete_many({"email": email})
+    await db.messages.delete_many({"email": email})
+    await db.newsletter_subscribers.delete_many({"email": email})
+    await db.enrollments.delete_many({"email": email})
+    await db.customers.delete_many({"email": email})
+    await db.course_comments.delete_many({"email": email})
+    await db.course_qa.delete_many({"email": email})
+    await db.orders.update_many(
+        {"customer.email": email},
+        {"$set": {"customer.name": "[Slettet]", "customer.email": "[slettet]", "customer.phone": "", "customer.address": "", "customer.postal_code": "", "customer.city": "", "gdpr_anonymized": True}},
+    )
     return {"ok": True}
 
 

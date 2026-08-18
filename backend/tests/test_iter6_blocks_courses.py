@@ -270,8 +270,10 @@ class TestCoursesModule:
             r = admin.delete(f"{BASE_URL}/api/admin/course-comments/{comment_id}")
             assert r.status_code == 200
 
-            # Free checkout requires customer account → register and enroll
+            # Free checkout requires customer account → register (or log in if the account exists from a previous run)
             reg = api_client.post(f"{BASE_URL}/api/shop/auth/register", json={"name": "Free", "email": "free@test.dk", "password": "testkode123"})
+            if reg.status_code != 200:
+                reg = api_client.post(f"{BASE_URL}/api/shop/auth/login", json={"email": "free@test.dk", "password": "testkode123"})
             assert reg.status_code == 200
             cust_headers = {"Authorization": f"Bearer {reg.json()['token']}"}
             r = api_client.post(f"{BASE_URL}/api/checkout-course", json={"course_id": cid}, headers=cust_headers)
@@ -312,8 +314,10 @@ class TestCoursesModule:
             assert lesson.get("locked") is True
             assert "youtube_url" not in lesson
 
-            # Attempt checkout (logged-in customer required) → QP not configured → 400/503 with Danish error
+            # Attempt checkout (logged-in customer required; register or log in) → QP not configured → 400/503 with Danish error
             reg = api_client.post(f"{BASE_URL}/api/shop/auth/register", json={"name": "N", "email": "x@test.dk", "password": "testkode123"})
+            if reg.status_code != 200:
+                reg = api_client.post(f"{BASE_URL}/api/shop/auth/login", json={"email": "x@test.dk", "password": "testkode123"})
             assert reg.status_code == 200
             cust_headers = {"Authorization": f"Bearer {reg.json()['token']}"}
             r = api_client.post(f"{BASE_URL}/api/checkout-course", json={"course_id": cid}, headers=cust_headers)

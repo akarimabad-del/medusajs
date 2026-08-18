@@ -33,6 +33,7 @@ import Newsletter from "@/pages/admin/Newsletter";
 import Campaigns from "@/pages/admin/Campaigns";
 import AccountPage from "@/pages/store/AccountPage";
 import OrderDetailPage from "@/pages/store/OrderDetailPage";
+import ResetPasswordPage from "@/pages/store/ResetPasswordPage";
 import { CustomerAuthProvider } from "@/store/CustomerAuthContext";
 import AdminCourses from "@/pages/admin/Courses";
 import CourseEditor from "@/pages/admin/CourseEditor";
@@ -58,6 +59,7 @@ function App() {
                 <Route path="/side/:slug" element={<DynamicPage />} />
                 <Route path="/min-konto" element={<AccountPage />} />
                 <Route path="/min-konto/ordre/:id" element={<OrderDetailPage />} />
+                <Route path="/nulstil-adgangskode" element={<ResetPasswordPage />} />
               </Route>
               <Route path="/admin/login" element={<Login />} />
               <Route path="/admin" element={<AdminLayout />}>

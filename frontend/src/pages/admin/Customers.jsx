@@ -3,14 +3,44 @@ import { api, dkk } from "@/lib/api";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { toast } from "sonner";
 
 export default function Customers() {
   const [customers, setCustomers] = useState(null);
   const [selected, setSelected] = useState(null);
 
+  const load = () => api.get("/admin/customers").then((r) => setCustomers(r.data)).catch(() => setCustomers([]));
+
   useEffect(() => {
-    api.get("/admin/customers").then((r) => setCustomers(r.data)).catch(() => setCustomers([]));
+    load();
   }, []);
+
+  const exportGdpr = async (c) => {
+    try {
+      const r = await api.get(`/admin/customers/${encodeURIComponent(c.email)}/export`);
+      const blob = new Blob([JSON.stringify(r.data, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `gdpr-eksport-${c.email}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      toast.success("Data eksporteret som JSON");
+    } catch {
+      toast.error("Eksport fejlede");
+    }
+  };
+
+  const gdprDelete = async (c) => {
+    if (!window.confirm(`Slet ALLE persondata for ${c.email}?\n\nKonto, beskeder, nyhedsbrev og kursustilmeldinger slettes. Ordrer anonymiseres (bogføringsloven kræver opbevaring af selve handlen). Handlingen kan ikke fortrydes.`)) return;
+    try {
+      await api.post(`/admin/customers/${encodeURIComponent(c.email)}/gdpr-delete`);
+      toast.success("Alle persondata er slettet/anonymiseret");
+      setSelected(null);
+      load();
+    } catch {
+      toast.error("Sletning fejlede");
+    }
+  };
 
   return (
     <div data-testid="admin-customers-page">
@@ -72,6 +102,18 @@ export default function Customers() {
                     <p className="text-xs text-muted-foreground">Total købt</p>
                     <p className="font-semibold">{dkk(selected.total_spent || 0)}</p>
                   </div>
+                </div>
+                <div className="border-t border-border pt-4 space-y-2">
+                  <p className="text-xs tracking-[0.15em] uppercase text-muted-foreground">GDPR — kundens data</p>
+                  <div className="flex gap-2 flex-wrap">
+                    <button data-testid="gdpr-export" onClick={() => exportGdpr(selected)} className="text-sm px-4 py-2 border border-border rounded-sm hover:bg-accent transition-colors">
+                      Eksportér data (JSON)
+                    </button>
+                    <button data-testid="gdpr-delete" onClick={() => gdprDelete(selected)} className="text-sm px-4 py-2 border border-destructive/40 text-destructive rounded-sm hover:bg-destructive/10 transition-colors">
+                      Slet alle data
+                    </button>
+                  </div>
+                  <p className="text-xs text-muted-foreground">Eksport opfylder indsigtsretten. Sletning fjerner konto, beskeder, nyhedsbrev og kurser — ordrer anonymiseres (bogføringsloven).</p>
                 </div>
               </div>
             </>
