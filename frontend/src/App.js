@@ -31,6 +31,9 @@ import Users from "@/pages/admin/Users";
 import Emails from "@/pages/admin/Emails";
 import Newsletter from "@/pages/admin/Newsletter";
 import Campaigns from "@/pages/admin/Campaigns";
+import AccountPage from "@/pages/store/AccountPage";
+import OrderDetailPage from "@/pages/store/OrderDetailPage";
+import { CustomerAuthProvider } from "@/store/CustomerAuthContext";
 import AdminCourses from "@/pages/admin/Courses";
 import CourseEditor from "@/pages/admin/CourseEditor";
 
@@ -39,6 +42,7 @@ function App() {
     <div className="App">
       <AuthProvider>
         <CartProvider>
+          <CustomerAuthProvider>
           <BrowserRouter>
             <Routes>
               <Route element={<StoreLayout />}>
@@ -52,6 +56,8 @@ function App() {
                 <Route path="/kurser" element={<Courses />} />
                 <Route path="/kursus/:slug" element={<CourseDetail />} />
                 <Route path="/side/:slug" element={<DynamicPage />} />
+                <Route path="/min-konto" element={<AccountPage />} />
+                <Route path="/min-konto/ordre/:id" element={<OrderDetailPage />} />
               </Route>
               <Route path="/admin/login" element={<Login />} />
               <Route path="/admin" element={<AdminLayout />}>
@@ -77,6 +83,7 @@ function App() {
             </Routes>
           </BrowserRouter>
           <Toaster position="top-center" richColors />
+          </CustomerAuthProvider>
         </CartProvider>
       </AuthProvider>
     </div>

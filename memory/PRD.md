@@ -139,6 +139,13 @@
 
 
 
+### Opdatering 18-08-2026 (nat): 2FA admin-login + kundelogin ("Min konto")
+- **2FA (TOTP/Google Authenticator)**: Admin aktiverer selv under Indstillinger → Generelt → "To-faktor login (2FA)": QR-kode (npm qrcode) + manuel nøgle → bekræft med 6-cifret kode → aktiv. Login-flow: POST /auth/login returnerer {requires_2fa, pre_token} (5 min, purpose=2fa) → POST /auth/login/2fa med kode → fuld JWT. pre_token kan IKKE bruges som admin-token (get_admin afviser tokens med purpose/type). Deaktivering kræver gyldig kode. Endpoints: GET /admin/2fa/status, POST /admin/2fa/setup|enable|disable, POST /auth/login/2fa. pyotp==2.10.0 i requirements.txt
+- **Kundelogin**: customer_accounts (bcrypt, JWT type=customer, 7 dage, brute-force-lås ligesom admin). Endpoints: POST /shop/auth/register|login, GET /shop/auth/me, GET /shop/my/orders[/{id}], POST /shop/my/orders/{id}/cancel. Gæste-ordrer kobles automatisk via e-mailadresse. Kunder kan KUN se egne ordrer (e-mail-scopet query, 404 ved fremmede)
+- **Min konto (frontend)**: /min-konto (login/opret + ordreliste med statusbadges) og /min-konto/ordre/:id (status, faktura med moms-note + udskriv/ gem-som-PDF, GLS track-and-trace-link gls-group.com/DK/da/follow?match=ID, annuller-knap). "Konto"-link i headeren. Annullering: kun pending/paid/processing; paid-ordre frigiver QuickPay-reservation automatisk (POST /payments/{id}/cancel, best-effort) og admin får notifikationsmail
+- Test: 81/81 pytest + E2E 2FA (fuld cyklus inkl. forkert kode 401 + pre_token-misbrug 401 + deaktivering) + E2E kunde (register→login→ordre→404-sikkerhed→annuller via UI→cancelled) + browser (QR-opsætning, ordre-detalje, faktura). Testdata slettet efterfølgende
+
+
 
 
 

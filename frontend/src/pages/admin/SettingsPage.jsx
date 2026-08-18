@@ -40,6 +40,55 @@ export default function SettingsPage() {
     { id: "pinterest", label: "Pinterest" },
     { id: "linkedin", label: "LinkedIn" },
   ];
+
+  const [twofa, setTwofa] = useState(null);
+  const [twofaSetup, setTwofaSetup] = useState(null);
+  const [twofaCode, setTwofaCode] = useState("");
+  const [twofaBusy, setTwofaBusy] = useState(false);
+
+  const loadTwofa = () => api.get("/admin/2fa/status").then((r) => setTwofa(r.data)).catch(() => {});
+  useEffect(() => { loadTwofa(); }, []);
+
+  const startTwofa = async () => {
+    setTwofaBusy(true);
+    try {
+      const r = await api.post("/admin/2fa/setup");
+      const QRCode = (await import("qrcode")).default;
+      const qr = await QRCode.toDataURL(r.data.otpauth_url, { margin: 1, width: 220 });
+      setTwofaSetup({ ...r.data, qr });
+      setTwofaCode("");
+    } catch (err) {
+      toast.error(formatApiError(err));
+    }
+    setTwofaBusy(false);
+  };
+
+  const enableTwofa = async () => {
+    setTwofaBusy(true);
+    try {
+      await api.post("/admin/2fa/enable", { code: twofaCode });
+      toast.success("2FA er nu aktiveret på din konto");
+      setTwofaSetup(null);
+      setTwofaCode("");
+      loadTwofa();
+    } catch (err) {
+      toast.error(formatApiError(err));
+    }
+    setTwofaBusy(false);
+  };
+
+  const disableTwofa = async () => {
+    setTwofaBusy(true);
+    try {
+      await api.post("/admin/2fa/disable", { code: twofaCode });
+      toast.success("2FA er deaktiveret");
+      setTwofaCode("");
+      loadTwofa();
+    } catch (err) {
+      toast.error(formatApiError(err));
+    }
+    setTwofaBusy(false);
+  };
   const [smtpTesting, setSmtpTesting] = useState(false);
   const logoRef = useRef(null);
   const faviconRef = useRef(null);
@@ -225,6 +274,33 @@ export default function SettingsPage() {
             <Label htmlFor="snotify">Notifikations-e-mail (ordre og beskeder)</Label>
             <Input id="snotify" type="email" data-testid="settings-notify-email" value={form.notify_email || ""} onChange={set("notify_email")} placeholder={form.contact_email || "din@email.dk"} className="mt-1.5 rounded-sm" />
             <p className="text-xs text-muted-foreground mt-1.5">Her modtager du besked om nye ordrer og kontaktbeskeder. Tom = kontakt-e-mailen bruges. Kræver SMTP opsat under Integrationer.</p>
+          </div>
+          <div className="border border-border p-4 space-y-3" data-testid="twofa-settings">
+            <p className="text-sm font-medium">To-faktor login (2FA)</p>
+            <p className="text-xs text-muted-foreground">Ekstra sikkerhed på dit admin-login med authenticator-app (fx Google Authenticator).</p>
+            {twofa?.enabled ? (
+              <div className="space-y-3">
+                <Badge variant="default" data-testid="twofa-status-on">2FA er aktiveret</Badge>
+                <div className="flex gap-2 flex-wrap">
+                  <Input data-testid="twofa-disable-code" value={twofaCode} onChange={(e) => setTwofaCode(e.target.value)} placeholder="6-cifret kode" maxLength={6} className="rounded-sm w-40 font-mono" />
+                  <Button variant="outline" data-testid="twofa-disable" onClick={disableTwofa} disabled={twofaBusy || twofaCode.length < 6} className="rounded-sm">Deaktiver 2FA</Button>
+                </div>
+              </div>
+            ) : twofaSetup ? (
+              <div className="space-y-3">
+                <p className="text-xs">1. Scan QR-koden med din authenticator-app (eller indtast nøglen manuelt):</p>
+                <img src={twofaSetup.qr} alt="2FA QR-kode" data-testid="twofa-qr" className="border border-border p-2 bg-white" />
+                <p className="text-xs font-mono bg-muted px-2 py-1 inline-block" data-testid="twofa-secret">{twofaSetup.secret}</p>
+                <p className="text-xs">2. Indtast den 6-cifrede kode fra appen for at aktivere:</p>
+                <div className="flex gap-2 flex-wrap">
+                  <Input data-testid="twofa-enable-code" value={twofaCode} onChange={(e) => setTwofaCode(e.target.value)} placeholder="123456" maxLength={6} className="rounded-sm w-40 font-mono" />
+                  <Button data-testid="twofa-enable" onClick={enableTwofa} disabled={twofaBusy || twofaCode.length < 6} className="rounded-sm">Aktivér</Button>
+                  <Button variant="outline" data-testid="twofa-cancel" onClick={() => setTwofaSetup(null)} className="rounded-sm">Annuller</Button>
+                </div>
+              </div>
+            ) : (
+              <Button variant="outline" data-testid="twofa-setup" onClick={startTwofa} disabled={twofaBusy} className="rounded-sm">Aktivér 2FA</Button>
+            )}
           </div>
           <div className="border border-border p-4 space-y-4" data-testid="seo-settings">
             <p className="text-sm font-medium">SEO og sociale medier</p>

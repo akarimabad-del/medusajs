@@ -22,6 +22,15 @@ export function AuthProvider({ children }) {
 
   const login = async (email, password) => {
     const r = await api.post("/auth/login", { email, password });
+    if (r.data.token) {
+      localStorage.setItem("admin_token", r.data.token);
+      setUser(r.data.user);
+    }
+    return r.data;
+  };
+
+  const complete2fa = async (preToken, code) => {
+    const r = await api.post("/auth/login/2fa", { pre_token: preToken, code });
     localStorage.setItem("admin_token", r.data.token);
     setUser(r.data.user);
   };
@@ -32,7 +41,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, complete2fa, logout }}>
       {children}
     </AuthContext.Provider>
   );

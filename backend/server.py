@@ -96,6 +96,8 @@ async def get_admin(request: Request):
         payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
     except jwt.InvalidTokenError:
         raise HTTPException(401, "Ugyldig token")
+    if payload.get("purpose") or payload.get("type"):
+        raise HTTPException(401, "Ugyldig token")
     user = await db.users.find_one({"id": payload["sub"]}, {"_id": 0, "password_hash": 0})
     if not user:
         raise HTTPException(401, "Bruger ikke fundet")
@@ -128,6 +130,13 @@ async def login(payload: LoginIn, request: Request):
         )
         raise HTTPException(401, "Forkert e-mail eller adgangskode")
     await db.login_attempts.delete_one({"identifier": identifier})
+    if user.get("totp_enabled"):
+        pre_token = jwt.encode(
+            {"sub": user["id"], "purpose": "2fa", "exp": datetime.now(timezone.utc) + timedelta(minutes=5)},
+            JWT_SECRET,
+            algorithm=JWT_ALGORITHM,
+        )
+        return {"requires_2fa": True, "pre_token": pre_token}
     token = create_token(user["id"], user["email"])
     return {"token": token, "user": {"id": user["id"], "email": user["email"], "name": user.get("name", "Admin")}}
 
@@ -135,6 +144,198 @@ async def login(payload: LoginIn, request: Request):
 @api.get("/auth/me")
 async def me(admin=Depends(get_admin)):
     return admin
+
+
+# ---------- 2FA (admin) ----------
+
+import pyotp
+
+
+class TwoFACodeIn(BaseModel):
+    code: str
+
+
+@api.get("/admin/2fa/status")
+async def twofa_status(admin=Depends(get_admin)):
+    user = await db.users.find_one({"id": admin["id"]})
+    return {"enabled": bool(user.get("totp_enabled"))}
+
+
+@api.post("/admin/2fa/setup")
+async def twofa_setup(admin=Depends(get_admin)):
+    user = await db.users.find_one({"id": admin["id"]})
+    if user.get("totp_enabled"):
+        raise HTTPException(400, "2FA er allerede aktiveret")
+    secret = pyotp.random_base32()
+    await db.users.update_one({"id": admin["id"]}, {"$set": {"totp_secret": secret}})
+    settings = await get_settings()
+    uri = pyotp.totp.TOTP(secret).provisioning_uri(name=admin["email"], issuer_name=settings.get("shop_name", "Darius Moon"))
+    return {"secret": secret, "otpauth_url": uri}
+
+
+@api.post("/admin/2fa/enable")
+async def twofa_enable(payload: TwoFACodeIn, admin=Depends(get_admin)):
+    user = await db.users.find_one({"id": admin["id"]})
+    secret = user.get("totp_secret")
+    if not secret:
+        raise HTTPException(400, "Start 2FA-opsætningen først")
+    if not pyotp.TOTP(secret).verify(payload.code.strip(), valid_window=1):
+        raise HTTPException(400, "Forkert kode — prøv igen")
+    await db.users.update_one({"id": admin["id"]}, {"$set": {"totp_enabled": True}})
+    return {"ok": True}
+
+
+@api.post("/admin/2fa/disable")
+async def twofa_disable(payload: TwoFACodeIn, admin=Depends(get_admin)):
+    user = await db.users.find_one({"id": admin["id"]})
+    if not user.get("totp_enabled"):
+        raise HTTPException(400, "2FA er ikke aktiveret")
+    if not pyotp.TOTP(user.get("totp_secret", "")).verify(payload.code.strip(), valid_window=1):
+        raise HTTPException(400, "Forkert kode — prøv igen")
+    await db.users.update_one({"id": admin["id"]}, {"$set": {"totp_enabled": False, "totp_secret": ""}})
+    return {"ok": True}
+
+
+class Login2FAIn(BaseModel):
+    pre_token: str
+    code: str
+
+
+@api.post("/auth/login/2fa")
+async def login_2fa(payload: Login2FAIn):
+    try:
+        data = jwt.decode(payload.pre_token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+    except jwt.InvalidTokenError:
+        raise HTTPException(401, "Ugyldig eller udløbet 2FA-session")
+    if data.get("purpose") != "2fa":
+        raise HTTPException(401, "Ugyldig token")
+    user = await db.users.find_one({"id": data["sub"]})
+    if not user or not user.get("totp_enabled"):
+        raise HTTPException(401, "Ugyldig forespørgsel")
+    if not pyotp.TOTP(user.get("totp_secret", "")).verify(payload.code.strip(), valid_window=1):
+        raise HTTPException(401, "Forkert kode — prøv igen")
+    token = create_token(user["id"], user["email"])
+    return {"token": token, "user": {"id": user["id"], "email": user["email"], "name": user.get("name", "Admin")}}
+
+
+# ---------- Customer auth (Min konto) ----------
+
+
+class CustomerRegisterIn(BaseModel):
+    name: str
+    email: str
+    password: str
+
+
+def create_customer_token(account_id: str) -> str:
+    return jwt.encode(
+        {"sub": account_id, "type": "customer", "exp": datetime.now(timezone.utc) + timedelta(days=7)},
+        JWT_SECRET,
+        algorithm=JWT_ALGORITHM,
+    )
+
+
+async def get_customer(request: Request):
+    auth = request.headers.get("Authorization", "")
+    token = auth[7:] if auth.startswith("Bearer ") else ""
+    if not token:
+        raise HTTPException(401, "Ikke logget ind")
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+    except jwt.InvalidTokenError:
+        raise HTTPException(401, "Ugyldig token")
+    if payload.get("type") != "customer":
+        raise HTTPException(401, "Ikke en kunde-token")
+    account = await db.customer_accounts.find_one({"id": payload["sub"]}, {"_id": 0, "password_hash": 0})
+    if not account:
+        raise HTTPException(401, "Konto ikke fundet")
+    return account
+
+
+@api.post("/shop/auth/register")
+async def customer_register(payload: CustomerRegisterIn):
+    email = payload.email.lower().strip()
+    local, _, domain = email.partition("@")
+    if not local or "." not in domain:
+        raise HTTPException(400, "Ugyldig e-mailadresse")
+    if len(payload.password) < 8:
+        raise HTTPException(400, "Adgangskoden skal være mindst 8 tegn")
+    if not payload.name.strip():
+        raise HTTPException(400, "Udfyld dit navn")
+    if await db.customer_accounts.find_one({"email": email}):
+        raise HTTPException(400, "Der findes allerede en konto med denne e-mail")
+    doc = {"id": new_id(), "name": payload.name.strip(), "email": email, "password_hash": hash_password(payload.password), "created_at": now_iso()}
+    await db.customer_accounts.insert_one(doc)
+    return {"token": create_customer_token(doc["id"]), "user": {"id": doc["id"], "name": doc["name"], "email": email}}
+
+
+@api.post("/shop/auth/login")
+async def customer_login(payload: LoginIn, request: Request):
+    email = payload.email.lower().strip()
+    identifier = f"cust:{request.client.host}:{email}"
+    attempt = await db.login_attempts.find_one({"identifier": identifier})
+    if attempt and attempt.get("count", 0) >= 5 and attempt.get("locked_until", "") > now_iso():
+        raise HTTPException(429, "For mange forsøg. Prøv igen om 15 minutter.")
+    account = await db.customer_accounts.find_one({"email": email})
+    if not account or not verify_password(payload.password, account["password_hash"]):
+        await db.login_attempts.update_one(
+            {"identifier": identifier},
+            {"$inc": {"count": 1}, "$set": {"locked_until": (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()}},
+            upsert=True,
+        )
+        raise HTTPException(401, "Forkert e-mail eller adgangskode")
+    await db.login_attempts.delete_one({"identifier": identifier})
+    return {"token": create_customer_token(account["id"]), "user": {"id": account["id"], "name": account["name"], "email": email}}
+
+
+@api.get("/shop/auth/me")
+async def customer_me(account=Depends(get_customer)):
+    return account
+
+
+CUSTOMER_CANCELLABLE = ["pending", "paid", "processing"]
+
+
+@api.get("/shop/my/orders")
+async def customer_orders(account=Depends(get_customer)):
+    return await db.orders.find({"customer.email": account["email"]}, {"_id": 0}).sort("created_at", -1).to_list(200)
+
+
+@api.get("/shop/my/orders/{oid}")
+async def customer_order_detail(oid: str, account=Depends(get_customer)):
+    order = await db.orders.find_one({"id": oid, "customer.email": account["email"]}, {"_id": 0})
+    if not order:
+        raise HTTPException(404, "Ordre ikke fundet")
+    return order
+
+
+@api.post("/shop/my/orders/{oid}/cancel")
+async def customer_cancel_order(oid: str, account=Depends(get_customer)):
+    order = await db.orders.find_one({"id": oid, "customer.email": account["email"]})
+    if not order:
+        raise HTTPException(404, "Ordre ikke fundet")
+    if order.get("status") not in CUSTOMER_CANCELLABLE:
+        raise HTTPException(400, "Ordren kan ikke længere annulleres — den er afsendt eller afsluttet")
+    if order.get("quickpay_id") and order.get("status") == "paid":
+        try:
+            await qp_request("POST", f"/payments/{order['quickpay_id']}/cancel")
+        except HTTPException:
+            logger.warning("Kunne ikke frigive QuickPay-reservation for %s", order.get("order_number"))
+    await db.orders.update_one({"id": oid}, {"$set": {"status": "cancelled", "cancelled_by": "customer", "cancelled_at": now_iso()}})
+    try:
+        import html as _html
+
+        c = order.get("customer", {})
+        await send_admin_notification(
+            f"Ordre {order.get('order_number')} annulleret af kunde",
+            "<div style='font-family:Arial,sans-serif;max-width:560px;'>"
+            f"<h2>Ordre {_html.escape(str(order.get('order_number', '')))} annulleret</h2>"
+            f"<p>Kunden {_html.escape(c.get('name', ''))} ({_html.escape(c.get('email', ''))}) har selv annulleret ordren."
+            f"<br/>Total: {fmt_dkk(order.get('total', 0))}</p></div>",
+        )
+    except Exception:
+        logger.exception("Admin-notifikation (annullering) fejlede")
+    return {"ok": True}
 
 
 # ---------- Products ----------
