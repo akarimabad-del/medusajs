@@ -9,6 +9,34 @@ function youtubeEmbed(url) {
   return m ? `https://www.youtube.com/embed/${m[1]}` : url;
 }
 
+function NewsletterForm() {
+  const [email, setEmail] = useState("");
+  const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    try {
+      await api.post("/newsletter", { email });
+    } catch {}
+    setDone(true);
+    setBusy(false);
+  };
+
+  if (done) {
+    return <p className="text-sm font-medium" data-testid="newsletter-success">Tak! Du er nu tilmeldt nyhedsbrevet.</p>;
+  }
+
+  return (
+    <form onSubmit={submit} className="flex max-w-md mx-auto" data-testid="newsletter-form">
+      <input type="email" required placeholder="Din e-mail" value={email} onChange={(e) => setEmail(e.target.value)} data-testid="newsletter-email" className="flex-1 px-4 py-3.5 border border-border border-r-0 text-sm outline-none bg-white" />
+      <button type="submit" disabled={busy} data-testid="newsletter-submit" className="bg-primary text-primary-foreground px-6 py-3.5 text-sm tracking-wide">{busy ? "…" : "Tilmeld"}</button>
+    </form>
+  );
+}
+
 export default function BlockRenderer({ blocks }) {
   return (
     <>
@@ -125,10 +153,7 @@ function Block({ block }) {
         <section data-testid="block-newsletter" className="bg-muted py-16 md:py-20 px-6 text-center">
           <h2 className="font-serif text-2xl sm:text-3xl lg:text-4xl tracking-tight mb-4">{d.heading}</h2>
           {d.text && <p className="text-muted-foreground mb-8">{d.text}</p>}
-          <form action="/kontakt" method="get" className="flex max-w-md mx-auto">
-            <input type="email" required placeholder="Din e-mail" className="flex-1 px-4 py-3.5 border border-border border-r-0 text-sm outline-none bg-white" />
-            <button type="submit" className="bg-primary text-primary-foreground px-6 py-3.5 text-sm tracking-wide">Tilmeld</button>
-          </form>
+          <NewsletterForm />
         </section>
       );
     case "video":

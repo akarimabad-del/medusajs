@@ -5,6 +5,7 @@ import { Minus, Plus, ShoppingBag, ArrowLeft } from "@phosphor-icons/react";
 import { api, dkk, mediaUrl } from "@/lib/api";
 import { useCart } from "@/store/CartContext";
 import ProductCard from "@/components/store/ProductCard";
+import ViaBillPriceTag from "@/components/store/ViaBillPriceTag";
 import { toast } from "sonner";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -12,10 +13,15 @@ export default function ProductPage() {
   const { slug } = useParams();
   const { add } = useCart();
   const [product, setProduct] = useState(null);
+  const [settings, setSettings] = useState(null);
   const [notFound, setNotFound] = useState(false);
   const [related, setRelated] = useState([]);
   const [qty, setQty] = useState(1);
   const [img, setImg] = useState(0);
+
+  useEffect(() => {
+    api.get("/settings/public").then((r) => setSettings(r.data)).catch(() => {});
+  }, []);
 
   useEffect(() => {
     setProduct(null);
@@ -97,6 +103,11 @@ export default function ProductPage() {
               <span className="text-2xl" data-testid="product-price">{dkk(price)}</span>
             )}
           </div>
+          {settings?.viabill_pricetag_id && (
+            <div className="mb-4">
+              <ViaBillPriceTag scriptId={settings.viabill_pricetag_id} price={price} />
+            </div>
+          )}
           <p className="text-sm mb-8" data-testid="stock-status">
             {soldOut ? (
               <span className="text-destructive">Udsolgt</span>

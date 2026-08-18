@@ -51,6 +51,50 @@ export default function StoreLayout() {
     if (settings) document.title = settings.site_title || settings.shop_name || "Darius Moon";
   }, [settings?.site_title, settings?.shop_name]);
 
+  useEffect(() => {
+    if (!settings) return;
+    const setMeta = (attr, key, content) => {
+      if (!content) return;
+      let tag = document.querySelector(`meta[${attr}="${key}"]`);
+      if (!tag) {
+        tag = document.createElement("meta");
+        tag.setAttribute(attr, key);
+        document.head.appendChild(tag);
+      }
+      tag.setAttribute("content", content);
+    };
+    const title = settings.site_title || settings.shop_name || "Darius Moon";
+    setMeta("name", "description", settings.meta_description);
+    setMeta("property", "og:title", title);
+    setMeta("property", "og:description", settings.meta_description);
+    setMeta("property", "og:image", settings.og_image ? mediaUrl(settings.og_image) : "");
+  }, [settings?.meta_description, settings?.og_image, settings?.site_title, settings?.shop_name]);
+
+  useEffect(() => {
+    const snippet = settings?.analytics_snippet;
+    if (!snippet) return;
+    const inject = () => {
+      let consent = null;
+      try {
+        consent = JSON.parse(localStorage.getItem("dm_cookie_consent") || "null");
+      } catch {}
+      if (!consent?.marketing || document.getElementById("dm-analytics")) return;
+      const holder = document.createElement("div");
+      holder.id = "dm-analytics";
+      const parsed = new DOMParser().parseFromString(snippet, "text/html");
+      parsed.querySelectorAll("script").forEach((s) => {
+        const el = document.createElement("script");
+        [...s.attributes].forEach((a) => el.setAttribute(a.name, a.value));
+        el.textContent = s.textContent;
+        holder.appendChild(el);
+      });
+      document.head.appendChild(holder);
+    };
+    inject();
+    window.addEventListener("dm-consent-changed", inject);
+    return () => window.removeEventListener("dm-consent-changed", inject);
+  }, [settings?.analytics_snippet]);
+
   const shopName = settings?.shop_name || "Darius Moon";
   const headerMenu = menus.find((m) => m.placements?.includes("header"));
   const mobileMenu = menus.find((m) => m.placements?.includes("mobile")) || headerMenu;

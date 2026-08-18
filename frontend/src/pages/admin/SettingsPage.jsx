@@ -217,6 +217,22 @@ export default function SettingsPage() {
             <Input id="snotify" type="email" data-testid="settings-notify-email" value={form.notify_email || ""} onChange={set("notify_email")} placeholder={form.contact_email || "din@email.dk"} className="mt-1.5 rounded-sm" />
             <p className="text-xs text-muted-foreground mt-1.5">Her modtager du besked om nye ordrer og kontaktbeskeder. Tom = kontakt-e-mailen bruges. Kræver SMTP opsat under Integrationer.</p>
           </div>
+          <div className="border border-border p-4 space-y-4" data-testid="seo-settings">
+            <p className="text-sm font-medium">SEO og sociale medier</p>
+            <div>
+              <Label htmlFor="smeta">Meta-beskrivelse (SEO)</Label>
+              <Textarea id="smeta" data-testid="settings-meta-description" rows={2} value={form.meta_description || ""} onChange={set("meta_description")} placeholder="Kort beskrivelse af shoppen til Google (ca. 150 tegn)" className="mt-1.5 rounded-sm" />
+            </div>
+            <div>
+              <Label htmlFor="sog">Delingsbillede (Open Graph)</Label>
+              <Input id="sog" data-testid="settings-og-image" value={form.og_image || ""} onChange={set("og_image")} placeholder="Billede-URL der vises ved deling på sociale medier" className="mt-1.5 rounded-sm" />
+            </div>
+            <div>
+              <Label htmlFor="sanalytics">Statistik-script (fx Plausible eller GA4)</Label>
+              <Textarea id="sanalytics" data-testid="settings-analytics-snippet" rows={3} value={form.analytics_snippet || ""} onChange={set("analytics_snippet")} placeholder='<script defer data-domain="ditdomaene.dk" src="https://plausible.io/js/script.js"></script>' className="mt-1.5 rounded-sm font-mono text-xs" />
+              <p className="text-xs text-muted-foreground mt-1.5">Indlæses kun når den besøgende har accepteret cookies i cookie-banneret. Sitemap genereres automatisk på /api/sitemap.xml</p>
+            </div>
+          </div>
           <div className="border border-border p-4 space-y-4" data-testid="shipping-settings">
             <p className="text-sm font-medium">Fragtmuligheder (GLS)</p>
             <div className="flex items-center justify-between gap-4 flex-wrap">
@@ -560,6 +576,11 @@ export default function SettingsPage() {
                   <p className="text-xs text-muted-foreground mt-0.5">Tilføjer ViaBill i betalingsvinduet. Kræver en ViaBill-aftale — indsæt din ViaBill API-nøgle i QuickPay Manager.</p>
                 </div>
                 <Switch data-testid="viabill-enabled" checked={!!qpForm.viabill_enabled} onCheckedChange={(v) => setQpForm((f) => ({ ...f, viabill_enabled: v }))} />
+              </div>
+              <div>
+                <Label htmlFor="vpt">ViaBill PriceTag ID</Label>
+                <Input id="vpt" data-testid="viabill-pricetag-id" value={form.viabill_pricetag_id || ""} onChange={set("viabill_pricetag_id")} placeholder="Shop-specifikt ID fra My ViaBill" className="mt-1.5 rounded-sm" />
+                <p className="text-xs text-muted-foreground mt-1.5">Viser "betal senere"-prisen på produktsiderne. ID'et findes i My ViaBill (bed dem aktivere "Support dynamic pages"). Gemmes med knappen "Gem alle indstillinger".</p>
               </div>
               <Button data-testid="quickpay-save" onClick={saveQp} className="rounded-sm">Gem QuickPay-nøgler</Button>
             </div>

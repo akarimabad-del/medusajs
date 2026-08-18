@@ -11,6 +11,7 @@ const NAV = [
   { to: "/admin/ordrer", label: "Ordrer", icon: ShoppingCart, testid: "admin-nav-orders" },
   { to: "/admin/kunder", label: "Kunder", icon: Users, testid: "admin-nav-customers" },
   { to: "/admin/beskeder", label: "Beskeder", icon: Envelope, testid: "admin-nav-messages" },
+  { to: "/admin/nyhedsbrev", label: "Nyhedsbrev", icon: PaperPlaneTilt, testid: "admin-nav-newsletter" },
   { to: "/admin/emails", label: "E-mailskabeloner", icon: PaperPlaneTilt, testid: "admin-nav-emails" },
   { to: "/admin/sider", label: "Sider", icon: FileText, testid: "admin-nav-pages" },
   { to: "/admin/menuer", label: "Menuer", icon: List, testid: "admin-nav-menus" },

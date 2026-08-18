@@ -116,6 +116,14 @@
 - **Notifikations-e-mail**: ny indstilling notify_email (Indstillinger → Generelt). Admin modtager mail ved: (1) ny betalt ordre — både via QuickPay-callback OG takkeside-polling (admin_notified-flag forhindrer dubletter), (2) ny kontaktbesked. Tom = kontakt-e-mail bruges. Kræver SMTP under Integrationer; mail-fejl bryder aldrig checkout/callback (try/except + log)
 - Verificeret: 81/81 pytest + browser-test af banner (vis/valg/husk efter reload) + notify_email PUT/GET round-trip
 
+### Opdatering 18-08-2026: P1-pakke (SEO, statistik, nyhedsbrev, ViaBill PriceTag)
+- **SEO**: meta_description + og_image i settings (Indstillinger → Generelt → "SEO og sociale medier"); StoreLayout sætter meta description + og:title/description/image dynamisk; index.html har danske standard-tags; automatisk sitemap på GET /api/sitemap.xml (statiske sider + aktive produkter + alle sider)
+- **Besøgsstatistik**: analytics_snippet-felt (admin indsætter Plausible/GA4-script) — injiceres KUN når besøgende har valgt "Accepter alle" i cookie-banneret (dm_cookie_consent.marketing). CookieBanner dispatcher "dm-consent-changed"-event så scriptet aktiveres med det samme
+- **Nyhedsbrev der virker**: POST /api/newsletter (dedupe + validering), GET/DELETE /api/admin/newsletter; nyhedsbrevs-blokken i page builder er nu koblet på (NewsletterForm i BlockRenderer med succesbesked); ny admin-side /admin/nyhedsbrev med liste, slet og CSV-eksport; newsletter-blok tilføjet forsiden
+- **ViaBill PriceTag**: felt "ViaBill PriceTag ID" under Indstillinger → Integrationer → QuickPay (viabill_pricetag_id i settings). ViaBillPriceTag.jsx renderer officiel markup (data-view=product, data-price i DKK hovedenhed, script https://pricetag.viabill.com/script/{ID} indlæses én gang, cookiesEnabled følger cookie-samtykke). Kræver brugerens PriceTag-ID fra My ViaBill + "Support dynamic pages" aktiveret
+- Test: 81/81 pytest + browser-verificering (SEO-sektion, PriceTag-felt, admin nyhedsbrev-side, meta description, consent-gating, E2E tilmelding med succesbesked + dedupe)
+
+
 
 
 

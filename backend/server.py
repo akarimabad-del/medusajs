@@ -273,6 +273,10 @@ DEFAULT_SETTINGS = {
     "contact_city": "",
     "contact_cvr": "",
     "notify_email": "",
+    "meta_description": "",
+    "og_image": "",
+    "analytics_snippet": "",
+    "viabill_pricetag_id": "",
     "logo_height": 32,
     "site_title": "",
     "payment_badges": [],
@@ -317,6 +321,10 @@ class SettingsIn(BaseModel):
     contact_city: str = ""
     contact_cvr: str = ""
     notify_email: str = ""
+    meta_description: str = ""
+    og_image: str = ""
+    analytics_snippet: str = ""
+    viabill_pricetag_id: str = ""
     logo_height: int = 32
     site_title: str = ""
     payment_badges: List[str] = []
@@ -366,6 +374,10 @@ async def public_settings():
         "contact_phone": s.get("contact_phone", ""),
         "contact_address": s.get("contact_address", ""),
         "contact_postal_code": s.get("contact_postal_code", ""),
+        "meta_description": s.get("meta_description", ""),
+        "og_image": s.get("og_image", ""),
+        "analytics_snippet": s.get("analytics_snippet", ""),
+        "viabill_pricetag_id": s.get("viabill_pricetag_id", ""),
         "contact_city": s.get("contact_city", ""),
         "contact_cvr": s.get("contact_cvr", ""),
         "logo_height": s.get("logo_height", 32),
@@ -717,6 +729,47 @@ async def submit_contact(payload: ContactIn):
         logger.exception("Admin-notifikation fejlede")
     doc.pop("_id", None)
     return {"ok": True}
+
+
+class NewsletterIn(BaseModel):
+    email: str
+
+
+@api.post("/newsletter")
+async def newsletter_subscribe(payload: NewsletterIn):
+    email = payload.email.strip().lower()
+    local, _, domain = email.partition("@")
+    if not local or "." not in domain:
+        raise HTTPException(400, "Ugyldig e-mailadresse")
+    if not await db.newsletter_subscribers.find_one({"email": email}):
+        await db.newsletter_subscribers.insert_one({"id": new_id(), "email": email, "created_at": now_iso()})
+    return {"ok": True}
+
+
+@api.get("/admin/newsletter")
+async def admin_list_newsletter(admin=Depends(get_admin)):
+    return await db.newsletter_subscribers.find({}, {"_id": 0}).sort("created_at", -1).to_list(5000)
+
+
+@api.delete("/admin/newsletter/{sid}")
+async def admin_delete_newsletter(sid: str, admin=Depends(get_admin)):
+    await db.newsletter_subscribers.delete_one({"id": sid})
+    return {"ok": True}
+
+
+@api.get("/sitemap.xml")
+async def sitemap():
+    from fastapi.responses import Response
+
+    products = await db.products.find({"active": True}, {"_id": 0, "slug": 1}).to_list(5000)
+    pages = await db.pages.find({}, {"_id": 0, "slug": 1}).to_list(500)
+    urls = ["/", "/shop", "/kontakt", "/kurser"]
+    urls += [f"/produkt/{p['slug']}" for p in products]
+    urls += [f"/side/{p['slug']}" for p in pages]
+    xml = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+    xml += "".join(f"  <url><loc>{PUBLIC_URL}{u}</loc></url>\n" for u in urls)
+    xml += "</urlset>"
+    return Response(content=xml, media_type="application/xml")
 
 
 @api.get("/admin/messages")

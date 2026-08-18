@@ -13,6 +13,7 @@ export default function CookieBanner() {
 
   const choose = (all) => {
     localStorage.setItem(KEY, JSON.stringify({ necessary: true, marketing: all, ts: new Date().toISOString() }));
+    window.dispatchEvent(new Event("dm-consent-changed"));
     setVisible(false);
   };
 
