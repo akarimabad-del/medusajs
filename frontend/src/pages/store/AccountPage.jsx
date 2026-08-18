@@ -51,8 +51,7 @@ export default function AccountPage() {
   if (!customer) {
     return (
       <div className="max-w-md mx-auto px-6 py-20" data-testid="account-auth">
-        <h1 className="font-serif text-4xl tracking-tighter font-light mb-2">Min konto</h1>
-        <p className="text-sm text-muted-foreground mb-8">Se dine ordrer, fakturaer og track & trace — og annuller før afsendelse.</p>
+        <h1 className="font-serif text-4xl tracking-tighter font-light mb-8">Min konto</h1>
         <div className="flex gap-2 mb-6">
           <button data-testid="account-tab-login" onClick={() => { setMode("login"); setError(""); }} className={`flex-1 py-2.5 text-sm border transition-colors ${mode === "login" ? "bg-primary text-primary-foreground border-primary" : "border-border hover:bg-accent"}`}>Log ind</button>
           <button data-testid="account-tab-register" onClick={() => { setMode("register"); setError(""); }} className={`flex-1 py-2.5 text-sm border transition-colors ${mode === "register" ? "bg-primary text-primary-foreground border-primary" : "border-border hover:bg-accent"}`}>Opret konto</button>

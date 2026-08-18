@@ -145,6 +145,8 @@
 - **Min konto (frontend)**: /min-konto (login/opret + ordreliste med statusbadges) og /min-konto/ordre/:id (status, faktura med moms-note + udskriv/ gem-som-PDF, GLS track-and-trace-link gls-group.com/DK/da/follow?match=ID, annuller-knap). "Konto"-link i headeren. Annullering: kun pending/paid/processing; paid-ordre frigiver QuickPay-reservation automatisk (POST /payments/{id}/cancel, best-effort) og admin får notifikationsmail
 - Test: 81/81 pytest + E2E 2FA (fuld cyklus inkl. forkert kode 401 + pre_token-misbrug 401 + deaktivering) + E2E kunde (register→login→ordre→404-sikkerhed→annuller via UI→cancelled) + browser (QR-opsætning, ordre-detalje, faktura). Testdata slettet efterfølgende
 
+- **Justering**: Beskrivende tekst under "Min konto"-overskriften på login-siden fjernet pr. brugerønske (AccountPage.jsx)
+
 
 
 
