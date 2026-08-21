@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { Minus, Plus, ShoppingBag, ArrowLeft } from "@phosphor-icons/react";
@@ -18,6 +18,16 @@ export default function ProductPage() {
   const [related, setRelated] = useState([]);
   const [qty, setQty] = useState(1);
   const [img, setImg] = useState(0);
+  const galleryRef = useRef(null);
+
+  const onGalleryScroll = (e) => {
+    const i = Math.round(e.target.scrollLeft / e.target.clientWidth);
+    if (i !== img) setImg(i);
+  };
+
+  const scrollToImg = (i) => {
+    galleryRef.current?.scrollTo({ left: i * galleryRef.current.clientWidth, behavior: "smooth" });
+  };
 
   useEffect(() => {
     api.get("/settings/public").then((r) => setSettings(r.data)).catch(() => {});
@@ -71,23 +81,44 @@ export default function ProductPage() {
       </Link>
       <div className="grid md:grid-cols-2 gap-10 lg:gap-16">
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.5 }}>
-          <div className="bg-muted overflow-hidden">
-            <img src={mediaUrl(product.images?.[img])} alt={product.name} className="w-full aspect-[4/5] object-cover" />
-          </div>
-          {product.images?.length > 1 && (
-            <div className="flex gap-3 mt-4">
-              {product.images.map((src, i) => (
-                <button
-                  key={i}
-                  data-testid={`thumbnail-${i}`}
-                  onClick={() => setImg(i)}
-                  className={`w-20 aspect-square overflow-hidden border transition-colors ${i === img ? "border-primary" : "border-border"}`}
-                >
-                  <img src={mediaUrl(src)} alt="" className="w-full h-full object-cover" />
-                </button>
+          <div className="md:hidden -mx-6" data-testid="mobile-gallery">
+            <div
+              ref={galleryRef}
+              onScroll={onGalleryScroll}
+              className="flex overflow-x-auto snap-x snap-mandatory [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              {(product.images?.length ? product.images : [""]).map((src, i) => (
+                <img key={i} src={mediaUrl(src)} alt={`${product.name} — billede ${i + 1}`} className="w-full flex-shrink-0 snap-center aspect-[4/5] object-cover bg-muted" />
               ))}
             </div>
-          )}
+            {product.images?.length > 1 && (
+              <div className="flex justify-center gap-2 mt-3" data-testid="gallery-dots">
+                {product.images.map((_, i) => (
+                  <button key={i} data-testid={`gallery-dot-${i}`} onClick={() => scrollToImg(i)} aria-label={`Billede ${i + 1}`} className={`w-2 h-2 rounded-full transition-colors ${i === img ? "bg-primary" : "bg-border"}`} />
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="hidden md:block">
+            <div className="bg-muted overflow-hidden">
+              <img src={mediaUrl(product.images?.[img])} alt={product.name} className="w-full aspect-[4/5] object-cover" />
+            </div>
+            {product.images?.length > 1 && (
+              <div className="flex gap-3 mt-4">
+                {product.images.map((src, i) => (
+                  <button
+                    key={i}
+                    data-testid={`thumbnail-${i}`}
+                    onClick={() => setImg(i)}
+                    className={`w-20 aspect-square overflow-hidden border transition-colors ${i === img ? "border-primary" : "border-border"}`}
+                  >
+                    <img src={mediaUrl(src)} alt="" className="w-full h-full object-cover" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </motion.div>
 
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, delay: 0.1 }} className="flex flex-col">
